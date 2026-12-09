@@ -8,6 +8,7 @@ import Zones from './Zones'
 import OfferStands from './OfferStands'
 import Decor from './Decor'
 import ColorLights from './ColorLights'
+import ShowroomFx from './ShowroomFx'
 import CameraRig from './CameraRig'
 import Player from './characters/Player'
 import Npcs from './characters/Npcs'
@@ -224,7 +225,7 @@ export default function Showroom({ settings, services, products = [], offers = [
         shadows
         dpr={[1, dprMax]}
         camera={{ fov, position: start.pos, near: 0.1, far: 60 }}
-        gl={{ antialias: !lowPower, powerPreference: lowPower ? 'default' : 'high-performance' }}
+        gl={{ antialias: !lowPower, alpha: false, stencil: false, powerPreference: lowPower ? 'default' : 'high-performance' }}
         onCreated={({ gl }) => {
           setReady(true)
           // If the GPU drops the context, fall back to the Classic Shop instead of a blank screen
@@ -244,6 +245,7 @@ export default function Showroom({ settings, services, products = [], offers = [
         <color attach="background" args={[COLORS.offwhite]} />
         <fog attach="fog" args={[COLORS.offwhite, 16, 34]} />
         <Lights mobile={lowPower} quality={quality} />
+        <ShowroomFx mobile={lowPower} quality={quality} />
         {quality > 0 && <SafeEnvironment />}
         <Room lowQuality={lowPower || quality === 0} />
         <Decor />

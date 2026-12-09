@@ -7,6 +7,7 @@ import { useServiceStore } from '../store/serviceStore'
 import InfoPanel from './InfoPanel'
 import { usePlayerStore } from '../store/playerStore'
 import { ENTRANCE } from '../scenes/roomConfig'
+import useViewport from '../hooks/useViewport'
 
 const Svg = ({ children }) => (
   <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -31,6 +32,8 @@ export default function Navbar({ settings }) {
   const cartCount = useCartStore(selectCartCount)
   const openDrawer = useCartStore((s) => s.openDrawer)
 
+  const { width, height } = useViewport()
+  const rail = width > height && height < 500 // phone on its side: vertical icon rail on the right
   const [infoOpen, setInfoOpen] = useState(false)
   const infoBtn = useRef(null)
   const scroller = useRef(null)
@@ -45,9 +48,9 @@ export default function Navbar({ settings }) {
     const box = scroller.current
     const el = box?.querySelector(`[data-tab="${active}"]`)
     if (!box || !el) return
-    const left = el.offsetLeft - (box.clientWidth - el.offsetWidth) / 2
-    box.scrollTo({ left, behavior: 'smooth' })
-  }, [active])
+    if (rail) box.scrollTo({ top: el.offsetTop - (box.clientHeight - el.offsetHeight) / 2, behavior: 'smooth' })
+    else box.scrollTo({ left: el.offsetLeft - (box.clientWidth - el.offsetWidth) / 2, behavior: 'smooth' })
+  }, [active, rail])
 
   // Return focus to the (i) button after the panel closes
   useEffect(() => {
@@ -74,10 +77,15 @@ export default function Navbar({ settings }) {
     >
       <InfoPanel open={infoOpen} onClose={closeInfo} settings={settings} />
 
-      <nav id="showroom-nav" aria-label="Showroom navigation" className="pointer-events-auto glass-pill flex items-center p-1.5 max-w-full">
+      <nav
+        id="showroom-nav"
+        aria-label="Showroom navigation"
+        className={`pointer-events-auto glass-pill flex items-center p-1.5 max-w-full ${rail ? 'fixed top-1/2 -translate-y-1/2 flex-col max-h-[92dvh]' : ''}`}
+        style={rail ? { right: 'max(env(safe-area-inset-right), 0.5rem)' } : undefined}
+      >
         <div
           ref={scroller}
-          className="relative flex items-center gap-0.5 min-w-0 overflow-x-auto snap-x snap-mandatory no-scrollbar"
+          className={`relative flex items-center gap-0.5 min-w-0 no-scrollbar ${rail ? 'flex-col min-h-0 overflow-y-auto' : 'overflow-x-auto snap-x snap-mandatory'}`}
         >
           {tabs.map((t) => {
             const on = t.id === active
@@ -88,7 +96,8 @@ export default function Navbar({ settings }) {
                 data-tab={t.id}
                 onClick={() => pick(t.id)}
                 aria-current={on ? 'page' : undefined}
-                className={`relative snap-center shrink-0 min-h-tap rounded-pill px-3.5 flex items-center gap-1.5 text-[13px] font-semibold whitespace-nowrap transition-colors ${
+                aria-label={rail ? t.label : undefined}
+                className={`relative snap-center shrink-0 min-h-tap rounded-pill flex items-center gap-1.5 text-[13px] font-semibold whitespace-nowrap transition-colors ${rail ? 'min-w-tap justify-center px-2' : 'px-3.5'} ${
                   on ? 'text-white' : 'text-ink/75'
                 }`}
               >
@@ -101,14 +110,14 @@ export default function Navbar({ settings }) {
                 )}
                 <span className="relative flex items-center gap-1.5">
                   {t.icon}
-                  <span>{t.label}</span>
+                  {!rail && <span>{t.label}</span>}
                 </span>
               </button>
             )
           })}
         </div>
 
-        <span className="mx-1 h-6 w-px bg-ink/10 shrink-0" aria-hidden="true" />
+        <span className={`shrink-0 bg-ink/10 ${rail ? 'my-1 h-px w-6' : 'mx-1 h-6 w-px'}`} aria-hidden="true" />
 
         <button
           ref={infoBtn}

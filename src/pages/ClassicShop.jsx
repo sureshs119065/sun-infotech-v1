@@ -21,6 +21,7 @@ import ClassicHeader from '../components/classic/ClassicHeader'
 import CategoryRail from '../components/classic/CategoryRail'
 import HeroCarousel from '../components/classic/HeroCarousel'
 import ProductRow from '../components/classic/ProductRow'
+import TrustStrip from '../components/classic/TrustStrip'
 import ProductCard, { CardSkeleton } from '../components/classic/ProductCard'
 import SearchOverlay from '../components/classic/SearchOverlay'
 import SortSheet from '../components/classic/SortSheet'
@@ -186,6 +187,7 @@ export default function ClassicShop({ settings, services = [], products = [], of
         {home && (
           <>
             <HeroCarousel offers={liveOffers} settings={settings} onChat={chat} showServices={visible.services !== false} onServices={() => update({ cat: 'services' })} onDeals={() => update({ sort: 'discount', disc: 10 })} />
+            <TrustStrip settings={settings} />
             {!loading && (
               <>
                 <ProductRow title="Top deals" items={deals} onOpen={openProduct} onSeeAll={() => update({ sort: 'discount', disc: 10 })} priority />

@@ -59,7 +59,7 @@ export default function ProductActions({ product, selection, settings, variant =
               <p className="text-sm font-bold text-ink/70">Out of stock</p>
             ) : (
               <>
-                <p className="text-lg font-extrabold leading-none tabular-nums">{formatPrice(selection.total)}</p>
+                <p className="text-lg font-extrabold leading-none tabular-nums text-brand-dark">{formatPrice(selection.total)}</p>
                 <p className="mt-1 truncate text-[11px] leading-none text-ink/70">
                   {selection.onSale && <span className="line-through">{formatPrice(selection.mrp * selection.qty)}</span>}
                   {selection.onSale && selection.qty > 1 ? ' · ' : ''}

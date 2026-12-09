@@ -19,7 +19,7 @@ function ProductCard({ p, onOpen, priority = false, className = '' }) {
   const img = p.images?.[0]
 
   return (
-    <li className={`relative min-w-0 ${className}`}>
+    <li className={`pc-card relative min-w-0 ${className}`}>
       <div className="flex h-full flex-col overflow-hidden rounded-xl border border-shop-line bg-white transition-shadow hover:border-ink/25 hover:shadow-soft focus-within:border-ink/25 focus-within:shadow-soft">
         <button type="button" onClick={() => onOpen(p.id)} className="group flex flex-1 flex-col text-left hover:bg-shop-bg/40 active:bg-shop-bg/60">
           <span className="relative block aspect-square w-full bg-white p-3">
@@ -48,11 +48,12 @@ function ProductCard({ p, onOpen, priority = false, className = '' }) {
             <span className="line-clamp-2 min-h-[2.5rem] break-words text-[13px] font-semibold leading-snug">{p.name}</span>
             <span className="mt-1 flex flex-wrap items-baseline gap-x-1.5">
               {from && <span className="text-[11px] text-ink/70">From</span>}
-              <span className="text-base font-extrabold tabular-nums">{formatPrice(info.sale)}</span>
+              <span className="text-base font-extrabold tabular-nums text-brand-dark">{formatPrice(info.sale)}</span>
               {info.on && <span className="text-xs tabular-nums text-ink/70 line-through">{formatPrice(info.mrp)}</span>}
               {info.on && <span className="text-xs font-bold text-brand-dark">{info.pct}% off</span>}
             </span>
             {state === 'low' && <span className="text-xs font-semibold text-amber-800">Only {p.stock} left</span>}
+            {!out && state !== 'low' && <span className="text-xs font-semibold text-brand-dark">In stock</span>}
             {out && <span className="text-xs font-semibold text-ink/70">Out of stock</span>}
           </span>
         </button>

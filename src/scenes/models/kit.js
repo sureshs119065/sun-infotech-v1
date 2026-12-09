@@ -75,7 +75,7 @@ export const mat = (color, roughness = 0.5, metalness = 0, extra = {}) =>
   )
 
 // Glowing display. Black base colour + emissive map keeps the picture bright under any light.
-export const screenMat = (map, intensity = 0.9) =>
+export const screenMat = (map, intensity = 1.7) =>
   memo(`sc|${map.uuid}|${intensity}`, () =>
     new THREE.MeshStandardMaterial({
       color: '#000000',

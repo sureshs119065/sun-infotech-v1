@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { tap } from '../lib/haptics'
 
 export const ZONE_NAMES = ['laptops', 'mobiles', 'accessories', 'services']
 
@@ -31,14 +32,16 @@ export const useCameraStore = create((set, get) => ({
   },
 
   // opts: { zone, focus: [x, y, z] }
-  openProduct: (id, opts = {}) =>
+  openProduct: (id, opts = {}) => {
+    tap(10)
     set((s) => ({
       mode: 'product',
       activeProduct: id,
       activeZone: opts.zone ?? s.activeZone,
       productFocus: opts.focus ?? null,
       arrived: false,
-    })),
+    }))
+  },
 
   closeProduct: () => {
     const { mode, activeZone } = get()

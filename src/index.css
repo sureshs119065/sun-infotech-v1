@@ -106,3 +106,13 @@ html.tn-3d button, html.tn-3d [role="switch"] { touch-action: manipulation; }
 @keyframes ls-rise { 0% { transform: translateY(0) rotate(0); opacity: 0; } 15% { opacity: .55; } 85% { opacity: .55; } 100% { transform: translateY(-110vh) rotate(25deg); opacity: 0; } }
 .ls-logo { animation: ls-pulse 1.8s ease-in-out infinite; }
 @keyframes ls-pulse { 0%,100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(22,163,74,.45); } 50% { transform: scale(1.07); box-shadow: 0 0 0 14px rgba(22,163,74,0); } }
+
+/* Upgrade: smoother long lists on phones, calmer hover lift on desktop */
+.pc-card { content-visibility: auto; contain-intrinsic-size: 260px 340px; }
+@media (hover: hover) and (pointer: fine) {
+  .pc-card { transition: transform .25s cubic-bezier(.2,.8,.2,1), box-shadow .25s ease; }
+  .pc-card:hover { transform: translateY(-3px); box-shadow: 0 14px 30px -12px rgba(17,17,17,.28); z-index: 1; }
+}
+html { scroll-behavior: smooth; }
+img { content-visibility: auto; }
+@media (max-width: 767px) { .glass { backdrop-filter: blur(16px) saturate(1.4); -webkit-backdrop-filter: blur(16px) saturate(1.4); } }
