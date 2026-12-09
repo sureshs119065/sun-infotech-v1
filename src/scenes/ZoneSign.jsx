@@ -1,5 +1,6 @@
 import { Suspense, useMemo, useRef } from 'react'
 import * as THREE from 'three'
+import { useThree } from '@react-three/fiber'
 import { Center, RoundedBox, Text3D } from '@react-three/drei'
 import font from 'three/examples/fonts/helvetiker_bold.typeface.json'
 import ErrorBoundary from '../components/ErrorBoundary'
@@ -51,12 +52,27 @@ function FitText({ children, maxW, maxH }) {
 /* Big section name board with a pictogram, hung from the ceiling on two rods (or flat on the wall).
    Zone-local coordinates. Bright text and green glow so each section reads at a glance, phone or desktop. */
 export default function ZoneSign({ label, icon, position = [0, 3.7, 0.5], minWidth = 3, wall = false }) {
-  const height = 0.8
-  const iconW = icon ? 0.95 : 0
-  const width = Math.max(minWidth, label.length * 0.3 + 0.9 + iconW)
+  const portrait = useThree((st) => st.size.width < st.size.height)
+  // Phones: two short lines on a narrow board so the whole name fits the screen
+  const words = label.split(' ')
+  let lines = [label]
+  if (portrait && words.length > 1 && label.length > 9) {
+    let best = 1
+    let diff = Infinity
+    for (let k = 1; k < words.length; k++) {
+      const d = Math.abs(words.slice(0, k).join(' ').length - words.slice(k).join(' ').length)
+      if (d < diff) { diff = d; best = k }
+    }
+    lines = [words.slice(0, best).join(' '), words.slice(best).join(' ')]
+  }
+  const longest = Math.max(...lines.map((l) => l.length))
+  const height = lines.length > 1 ? 0.95 : 0.8
+  const iconR = portrait ? 0.25 : 0.31
+  const iconW = icon ? iconR * 2 + 0.33 : 0
+  const width = portrait ? Math.min(2.5, Math.max(1.9, longest * 0.27 + iconW + 0.4)) : Math.max(minWidth, label.length * 0.3 + 0.9 + iconW)
   const rod = Math.max(0.05, ROOM.height - (position[1] + height / 2))
   const tex = useIconTexture(icon)
-  const textW = width - iconW - 0.5
+  const textW = width - iconW - 0.4
   const textX = iconW / 2
   return (
     <group position={position}>
@@ -74,13 +90,13 @@ export default function ZoneSign({ label, icon, position = [0, 3.7, 0.5], minWid
         </mesh>
       ))}
       {tex && (
-        <group position={[-width / 2 + 0.2 + 0.3, 0.02, 0.066]}>
+        <group position={[-width / 2 + 0.17 + iconR, 0.02, 0.066]}>
           <mesh position={[0, 0, -0.001]}>
-            <circleGeometry args={[0.31, 40]} />
+            <circleGeometry args={[iconR, 40]} />
             <meshBasicMaterial color={COLORS.green} toneMapped={false} />
           </mesh>
           <mesh>
-            <planeGeometry args={[0.46, 0.46]} />
+            <planeGeometry args={[iconR * 1.5, iconR * 1.5]} />
             <meshBasicMaterial map={tex} transparent toneMapped={false} />
           </mesh>
         </group>
@@ -88,7 +104,11 @@ export default function ZoneSign({ label, icon, position = [0, 3.7, 0.5], minWid
       <ErrorBoundary>
         <Suspense fallback={null}>
           <group position={[textX, 0.02, 0.07]}>
-            <FitText maxW={textW} maxH={0.46}>{label}</FitText>
+            {lines.map((l, n) => (
+              <group key={l} position={[0, lines.length > 1 ? (n === 0 ? 0.2 : -0.2) : 0, 0]}>
+                <FitText maxW={textW} maxH={lines.length > 1 ? 0.3 : 0.46}>{l}</FitText>
+              </group>
+            ))}
           </group>
         </Suspense>
       </ErrorBoundary>

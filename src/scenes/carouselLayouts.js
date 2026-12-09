@@ -7,9 +7,9 @@ import { zoneForCategory } from '../store/cameraStore'
    slot = { x, y, z, scale, rx, visible, focused, mid }  (origin of every model = bottom-centre)
    `scale` is the final group scale (display size x focus grow x edge fade). */
 
-export const GROW = 1.35 // focused item scale-up
+export const GROW = 1.5 // focused item scale-up
 // Display scale per model kind: showroom pieces are drawn larger than life so they read at 360px
-export const DISPLAY = { laptop: 2.0, desktop: 1.0, allInOne: 1.1, phone: 2.8, headphones: 2.0, smartwatch: 3.8, powerbank: 3.0 }
+export const DISPLAY = { laptop: 2.2, desktop: 1.1, allInOne: 1.2, phone: 3.0, headphones: 2.3, smartwatch: 4.2, powerbank: 3.3 }
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v))
 const kindOf = (p) => modelKind(p)
