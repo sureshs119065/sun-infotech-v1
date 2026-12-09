@@ -1,0 +1,17 @@
+{
+  "name": "Sun Infotech Virtual Store",
+  "short_name": "Sun Infotech",
+  "description": "Explore laptops, phones, accessories and repair services in 3D. Order on WhatsApp.",
+  "start_url": "/?source=pwa",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#F5F3EF",
+  "theme_color": "#F5F3EF",
+  "categories": ["shopping"],
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

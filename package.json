@@ -1,0 +1,41 @@
+{
+  "name": "technest-virtual-store",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview --host",
+    "seed:owner": "node scripts/seed-owner.mjs",
+    "reset:owner-password": "node scripts/seed-owner.mjs --reset",
+    "seed:products": "node scripts/seed-products.mjs",
+    "check:contrast": "node scripts/check-contrast.mjs",
+    "gen:headers": "node scripts/gen-headers.mjs",
+    "check:env": "node scripts/check-env.mjs",
+    "verify:build": "node scripts/verify-build.mjs",
+    "predeploy": "npm run audit:security && npm run check:env && npm run gen:headers && npm run check:contrast && npm run build && npm run verify:build",
+    "audit:security": "node scripts/audit-security.mjs"
+  },
+  "dependencies": {
+    "@react-three/drei": "^9.114.3",
+    "@react-three/fiber": "^8.17.10",
+    "@supabase/supabase-js": "^2.45.4",
+    "framer-motion": "^11.11.1",
+    "maath": "^0.10.8",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-router-dom": "^6.26.2",
+    "three": "^0.169.0",
+    "zod": "^3.23.8",
+    "zustand": "^4.5.5"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.3.2",
+    "autoprefixer": "^10.4.20",
+    "dotenv": "^16.4.5",
+    "postcss": "^8.4.47",
+    "tailwindcss": "^3.4.13",
+    "vite": "^5.4.8"
+  }
+}

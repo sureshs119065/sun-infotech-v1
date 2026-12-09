@@ -1,0 +1,108 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html, body, #root { height: 100%; }
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  background: #F5F3EF;
+  color: #111;
+  font-family: Inter, system-ui, sans-serif;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
+}
+
+/* iOS zooms into inputs under 16px */
+input, select, textarea { font-size: 16px; }
+
+@layer components {
+  .glass {
+    @apply border border-white/60 backdrop-blur-2xl;
+    background: linear-gradient(180deg, rgba(255,255,255,0.78), rgba(245,243,239,0.58));
+    backdrop-filter: blur(24px) saturate(1.6);
+    -webkit-backdrop-filter: blur(24px) saturate(1.6);
+    box-shadow: 0 1px 0 rgba(255,255,255,0.9) inset, 0 12px 40px -8px rgba(17,17,17,0.22), 0 2px 6px rgba(17,17,17,0.06);
+  }
+  .glass-pill { @apply glass rounded-pill; }
+  .tap { @apply min-h-tap min-w-tap inline-flex items-center justify-center; }
+  .pb-safe { padding-bottom: max(env(safe-area-inset-bottom), 0.75rem); }
+  .pt-safe { padding-top: max(env(safe-area-inset-top), 0.5rem); }
+  .h-screen-dvh { height: 100dvh; }
+}
+
+/* Focus ring (8B): dark line with a white halo, visible on light, dark and green surfaces */
+:focus-visible { outline: 3px solid #111; outline-offset: 2px; box-shadow: 0 0 0 6px rgba(255, 255, 255, 0.95); }
+html, body { max-width: 100%; overflow-x: hidden; }
+
+/* Reduced motion: the device setting OR the in-app "Reduce motion" switch (html[data-motion=reduce]) */
+@media (prefers-reduced-motion: reduce) {
+  * { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}
+html[data-motion="reduce"] * { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+
+@layer utilities {
+  .no-scrollbar { scrollbar-width: none; -ms-overflow-style: none; }
+  .no-scrollbar::-webkit-scrollbar { display: none; }
+}
+
+/* Premium finish */
+.vignette { background: radial-gradient(ellipse at 50% 45%, transparent 55%, rgba(30,22,14,0.16) 100%); }
+button, a { transition: background-color .2s ease, color .2s ease, box-shadow .2s ease; }
+
+.glass-pill { animation: glass-in .6s cubic-bezier(.2,.8,.2,1) backwards; }
+@keyframes glass-in { from { opacity: 0; transform: translateY(8px) scale(.98); } to { opacity: 1; transform: none; } }
+::selection { background: rgba(22,163,74,.25); }
+
+/* 3D store on touch (A4): no pull-to-refresh, rubber-band, text selection, long-press menu or double-tap zoom.
+   The tn-3d class is added to <html> by CameraRig while the 3D store is mounted. */
+html.tn-3d, html.tn-3d body {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100dvh;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+html.tn-3d canvas {
+  touch-action: none;
+  outline: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+html.tn-3d nav, html.tn-3d header, html.tn-3d button {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+html.tn-3d button, html.tn-3d [role="switch"] { touch-action: manipulation; }
+
+/* Announcement banner (A3): on phones it sits under the Top/3rd/1st switch, never on top of it.
+   On wider screens it stays centred and narrower than the gap between header and switch. */
+[data-tn-announce] > div { max-width: min(28rem, calc(100vw - 1.5rem - env(safe-area-inset-left) - env(safe-area-inset-right))) !important; }
+@media (max-width: 767px) and (orientation: portrait) {
+  [data-tn-announce] > div { top: calc(max(env(safe-area-inset-top), 0.5rem) + 7.75rem) !important; }
+}
+
+/* HUD spacing scale (4 / 8 / 12 / 16) and old-browser fallback for 100dvh */
+:root { --hud-1: 4px; --hud-2: 8px; --hud-3: 12px; --hud-4: 16px; }
+@supports not (height: 100dvh) {
+  html.tn-3d, html.tn-3d body { height: 100vh; }
+}
+
+/* Loading screen background animation */
+.ls-bg { background: linear-gradient(135deg, #F5F3EF, #e8f5ec 55%, #F5F3EF); background-size: 200% 200%; animation: ls-shift 8s ease-in-out infinite; }
+@keyframes ls-shift { 0%,100% { background-position: 0% 50%; } 50% { background-position: 100% 50%; } }
+.ls-blob { position: absolute; border-radius: 9999px; filter: blur(48px); opacity: .45; background: #16A34A; animation: ls-drift 9s ease-in-out infinite alternate; }
+.ls-b1 { width: 260px; height: 260px; left: -60px; top: -40px; }
+.ls-b2 { width: 220px; height: 220px; right: -50px; bottom: 10%; background: #86efac; animation-delay: -3s; }
+.ls-b3 { width: 180px; height: 180px; left: 40%; bottom: -60px; background: #A67C52; opacity: .25; animation-delay: -6s; }
+@keyframes ls-drift { from { transform: translate(0,0) scale(1); } to { transform: translate(40px,-30px) scale(1.2); } }
+.ls-grid { position: absolute; inset: 0; opacity: .12; background-image: linear-gradient(#111 1px, transparent 1px), linear-gradient(90deg, #111 1px, transparent 1px); background-size: 36px 36px; animation: ls-grid 6s linear infinite; }
+@keyframes ls-grid { to { background-position: 36px 36px; } }
+.ls-float { position: absolute; bottom: -50px; opacity: 0; animation: ls-rise linear infinite; }
+@keyframes ls-rise { 0% { transform: translateY(0) rotate(0); opacity: 0; } 15% { opacity: .55; } 85% { opacity: .55; } 100% { transform: translateY(-110vh) rotate(25deg); opacity: 0; } }
+.ls-logo { animation: ls-pulse 1.8s ease-in-out infinite; }
+@keyframes ls-pulse { 0%,100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(22,163,74,.45); } 50% { transform: scale(1.07); box-shadow: 0 0 0 14px rgba(22,163,74,0); } }

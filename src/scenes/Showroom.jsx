@@ -1,0 +1,301 @@
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import * as THREE from 'three'
+import { Canvas, useFrame } from '@react-three/fiber'
+import { Environment, OrbitControls, PerformanceMonitor, useProgress } from '@react-three/drei'
+import { AnimatePresence, motion } from 'framer-motion'
+import Room from './Room'
+import Zones from './Zones'
+import OfferStands from './OfferStands'
+import Decor from './Decor'
+import ColorLights from './ColorLights'
+import CameraRig from './CameraRig'
+import Player from './characters/Player'
+import Npcs from './characters/Npcs'
+import Joystick from '../components/Joystick'
+import ViewControls from '../components/ViewControls'
+import { usePlayerStore, dragState } from '../store/playerStore'
+import { STORE_POSE, fovFor } from './cameraPoses'
+import StoreHeader from '../components/StoreHeader'
+import Navbar from '../components/Navbar'
+import BackButton from '../components/BackButton'
+import ZoneLabel from '../components/ZoneLabel'
+import FocusLabel from '../components/FocusLabel'
+import ProductOverlay from '../components/ProductOverlay'
+import CompareChip from '../components/CompareChip'
+import ComparePanel from '../components/ComparePanel'
+import ProductActions from '../components/ProductActions'
+import CartDrawer from '../components/CartDrawer'
+import ServicePanel from '../components/ServicePanel'
+import OfferPanel from '../components/OfferPanel'
+import OfferChip from '../components/OfferChip'
+import Toaster from '../components/Toaster'
+import { toast } from '../store/toastStore'
+import useProductDeepLink from '../hooks/useProductDeepLink'
+import AnnouncementBanner from '../components/AnnouncementBanner'
+import ErrorBoundary from '../components/ErrorBoundary'
+import useViewport from '../hooks/useViewport'
+import { COLORS, ZONE_STANDS, COLLIDERS, DRAG_THRESHOLD } from './roomConfig'
+import { useCameraStore } from '../store/cameraStore'
+import { prefersReducedMotion } from '../lib/motion'
+import LoadingScreen from '../components/LoadingScreen'
+import SettingsMenu from '../components/SettingsMenu'
+import ViewSwitch from '../components/ViewSwitch'
+import OnboardingHint from '../components/OnboardingHint'
+import { Announcer, SkipLink, useShortcuts } from '../components/A11y'
+import { useUiStore } from '../store/uiStore'
+import useAmbient from '../hooks/useAmbient'
+
+const RING_GEO = new THREE.RingGeometry(0.55, 0.66, 40) // shared by the 4 rings
+const STANDS = Object.entries(ZONE_STANDS)
+
+// Subtle green floor ring at each zone stand point: faint within ~4 m, brighter (soft pulse) when the zone can be entered.
+// A ring is only drawn while visible, so there is no extra draw call away from the zones (at most 1 near a stand).
+function ZoneRings() {
+  const meshes = useRef([])
+  const mats = useMemo(
+    () => STANDS.map(() => new THREE.MeshBasicMaterial({ color: COLORS.green, transparent: true, opacity: 0, depthWrite: false, toneMapped: false })),
+    []
+  )
+  useEffect(() => () => mats.forEach((m) => m.dispose()), [mats])
+  useFrame((state, delta) => {
+    const dt = Math.min(delta, 0.05)
+    const ps = usePlayerStore.getState()
+    const on = useCameraStore.getState().mode === 'store' && ps.intro === 'done'
+    const calm = prefersReducedMotion()
+    for (let i = 0; i < STANDS.length; i++) {
+      const [zone, p] = STANDS[i]
+      const d = Math.hypot(ps.motion.x - p.x, ps.motion.z - p.z)
+      let target = on ? Math.min(1, Math.max(0, (4 - d) / 2.5)) * 0.3 : 0
+      if (on && ps.nearZone === zone) target = 0.7 + (calm ? 0 : Math.sin(state.clock.elapsedTime * 3) * 0.1)
+      const m = mats[i]
+      m.opacity += (target - m.opacity) * Math.min(1, dt * 6)
+      const mesh = meshes.current[i]
+      if (mesh) mesh.visible = m.opacity > 0.01
+    }
+  })
+  return STANDS.map(([zone, p], i) => (
+    <mesh key={zone} ref={(el) => (meshes.current[i] = el)} geometry={RING_GEO} material={mats[i]} position={[p.x, 0.03, p.z]} rotation-x={-Math.PI / 2} visible={false} renderOrder={1} />
+  ))
+}
+
+// Click / tap a zone's furniture in the store: the customer walks there and enters on arrival.
+// Invisible boxes (material not drawn: no draw calls) over each zone's collider, active in store mode only.
+const HIT_ZONES = ['laptops', 'mobiles', 'accessories', 'services'].map((zone, i) => {
+  const [x0, z0, x1, z1] = COLLIDERS[i]
+  return { zone, pos: [(x0 + x1) / 2, 1.5, (z0 + z1) / 2], size: [x1 - x0, 3, z1 - z0] }
+})
+function ZoneHits() {
+  const inStore = useCameraStore((s) => s.mode === 'store')
+  const intro = usePlayerStore((s) => s.intro)
+  if (!inStore || intro !== 'done') return null
+  return HIT_ZONES.map(({ zone, pos, size }) => (
+    <mesh
+      key={zone}
+      position={pos}
+      onClick={(e) => {
+        if (e.delta > DRAG_THRESHOLD || dragState.active || performance.now() < dragState.until) return
+        if (useCameraStore.getState().mode !== 'store') return // a product click ahead of this already took over
+        usePlayerStore.getState().walkToZone(zone)
+      }}
+      onPointerOver={() => (document.body.style.cursor = 'pointer')}
+      onPointerOut={() => (document.body.style.cursor = '')}
+    >
+      <boxGeometry args={size} />
+      <meshBasicMaterial visible={false} />
+    </mesh>
+  ))
+}
+
+const SHADOW = [256, 512, 1024] // by quality tier (0 low, 1 medium, 2 high)
+
+function Lights({ mobile, quality }) {
+  const shadowSize = mobile ? 256 : SHADOW[quality] // phones: always the smallest shadow map
+  return (
+    <>
+      <ambientLight color="#FFF3E3" intensity={1.0} />
+      <hemisphereLight args={['#FFF8EE', '#CFC6B6', 0.9]} />
+      <directionalLight
+        key={`${shadowSize}-${quality > 0}`} // rebuild the shadow map if the quality tier changes
+        color="#FFE9CC"
+        intensity={2.2}
+        position={[5, 8, 4]}
+        castShadow={quality > 0}
+        shadow-mapSize={[shadowSize, shadowSize]}
+        shadow-camera-left={-9}
+        shadow-camera-right={9}
+        shadow-camera-top={9}
+        shadow-camera-bottom={-9}
+        shadow-camera-near={1}
+        shadow-camera-far={24}
+        shadow-bias={-0.0004}
+        shadow-normalBias={0.02}
+      />
+      {/* Fewer lights on phones and on low quality: the strip glow lights are high-tier desktop only */}
+      {!mobile && quality >= 2 && (
+        <>
+          <pointLight color="#FFE3BF" intensity={40} distance={12} decay={2} position={[0, 3.9, -3]} />
+          <pointLight color="#FFE3BF" intensity={40} distance={12} decay={2} position={[0, 3.9, 2.5]} />
+        </>
+      )}
+    </>
+  )
+}
+
+// HDR preset loads from a CDN. If it fails (offline), the scene still works with plain lights.
+function SafeEnvironment() {
+  return (
+    <ErrorBoundary>
+      <Suspense fallback={null}>
+        <Environment preset="apartment" environmentIntensity={0.45} background={false} />
+      </Suspense>
+    </ErrorBoundary>
+  )
+}
+
+function Loader({ ready, onHidden }) {
+  const { active, progress } = useProgress()
+  const setLite = useUiStore((s) => s.setLite)
+  const [hide, setHide] = useState(false)
+  const [slow, setSlow] = useState(false)
+
+  useEffect(() => {
+    if (!ready || active) return
+    const t = setTimeout(() => setHide(true), 450)
+    return () => clearTimeout(t)
+  }, [ready, active])
+
+  // Never get stuck if an optional asset fails to load; offer Lite mode on slow devices
+  useEffect(() => {
+    const a = setTimeout(() => setSlow(true), 6000)
+    const b = setTimeout(() => setHide(true), 12000)
+    return () => { clearTimeout(a); clearTimeout(b) }
+  }, [])
+
+  const pct = ready && !active ? 100 : Math.max(8, Math.round(progress))
+
+  return (
+    <AnimatePresence onExitComplete={onHidden}>
+      {!hide && (
+        <motion.div key="loader" className="fixed inset-0 z-50" initial={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.4 }}>
+          <LoadingScreen pct={pct} showLite={slow} onLite={() => setLite(true)} />
+        </motion.div>
+      )}
+    </AnimatePresence>
+  )
+}
+
+export default function Showroom({ settings, services, products = [], offers = [], dataLoading = false, liveStatus = 'off' }) {
+  const { width, height, isMobile, isMobilePortrait, lowPower } = useViewport()
+  const quality = useUiStore((s) => s.quality)
+  const setQuality = useUiStore((s) => s.setQuality)
+  const [ready, setReady] = useState(false)
+  const [introDone, setIntroDone] = useState(false)
+  useAmbient()
+  useShortcuts(settings)
+  const maxQuality = lowPower ? 1 : 2 // phones never go above the medium tier
+  useEffect(() => { setQuality(maxQuality) }, [maxQuality, setQuality])
+  useProductDeepLink(products, !dataLoading)
+  const wasOffline = useRef(false)
+
+  // Realtime connection feedback: tell the customer when live prices pause and when they are back
+  useEffect(() => {
+    if (liveStatus === 'offline') {
+      wasOffline.current = true
+      toast.error('Live updates paused. Reconnecting…')
+    } else if (liveStatus === 'live' && wasOffline.current) {
+      wasOffline.current = false
+      toast.success('Back online, prices are live')
+    }
+  }, [liveStatus])
+
+  const start = STORE_POSE[isMobilePortrait ? 'mobile' : 'desktop']
+  const fov = fovFor(width, height)
+  const dprMax = Math.min(lowPower ? 1.5 : 2, [1, 1.5, 2][quality]) // dpr [1, 1.5] on phones
+
+  return (
+    <div
+      className="fixed inset-0 overflow-hidden bg-offwhite"
+      style={{ height: '100dvh' }}
+      role="region"
+      aria-label="Interactive 3D store. Use the navigation bar, or keys 1 to 4 to visit a zone and 0 for the whole store."
+    >
+      <SkipLink />
+      <Canvas
+        shadows
+        dpr={[1, dprMax]}
+        camera={{ fov, position: start.pos, near: 0.1, far: 60 }}
+        gl={{ antialias: !lowPower, powerPreference: lowPower ? 'default' : 'high-performance' }}
+        onCreated={({ gl }) => {
+          setReady(true)
+          // If the GPU drops the context, fall back to the Classic Shop instead of a blank screen
+          gl.domElement.addEventListener('webglcontextlost', (e) => {
+            e.preventDefault()
+            useUiStore.getState().setWebglFailed(true)
+          })
+        }}
+        style={{ touchAction: 'none' }}
+      >
+        <PerformanceMonitor
+          flipflops={3}
+          onDecline={() => setQuality(Math.max(0, useUiStore.getState().quality - 1))}
+          onIncline={() => setQuality(Math.min(maxQuality, useUiStore.getState().quality + 1))}
+          onFallback={() => setQuality(0)}
+        />
+        <color attach="background" args={[COLORS.offwhite]} />
+        <fog attach="fog" args={[COLORS.offwhite, 16, 34]} />
+        <Lights mobile={lowPower} quality={quality} />
+        {quality > 0 && <SafeEnvironment />}
+        <Room lowQuality={lowPower || quality === 0} />
+        <Decor />
+        <ColorLights quality={quality} mobile={lowPower} />
+        <Zones settings={settings} services={services} products={products} />
+        <OfferStands offers={offers} />
+        <Player />
+        <ZoneRings />
+        <ZoneHits />
+        <Npcs />
+
+        {/* Limits (distance, polar, pan) are set by CameraRig, which also drives zone moves */}
+        <OrbitControls
+          makeDefault
+          enabled={false}
+          target={start.target}
+          enableDamping
+          dampingFactor={0.06}
+          rotateSpeed={0.6}
+          screenSpacePanning={false}
+          touches={{ ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN }}
+        />
+        <CameraRig mobilePortrait={isMobilePortrait} isMobile={isMobile} fov={fov} />
+      </Canvas>
+
+      <div className="pointer-events-none fixed inset-0 z-10 vignette" aria-hidden="true" />
+      <StoreHeader name={settings?.store_name || 'Sun Infotech'} />
+      <BackButton />
+      <div data-tn-announce style={{ display: 'contents' }}>
+        <AnnouncementBanner text={settings?.announcement} />
+      </div>
+      <ZoneLabel settings={settings} />
+      <FocusLabel products={products} />
+      <OfferChip offers={offers} />
+      <CompareChip />
+      <ProductOverlay
+        products={products}
+        actions={(p, sel) => <ProductActions product={p} selection={sel} settings={settings} />}
+      />
+      <Navbar settings={settings} />
+      <Joystick />
+      <ViewControls />
+      <ComparePanel products={products} />
+      <ServicePanel services={services} settings={settings} />
+      <OfferPanel offers={offers} settings={settings} />
+      <CartDrawer products={products} settings={settings} />
+      <SettingsMenu variant="3d" />
+      <ViewSwitch variant="3d" />
+      <OnboardingHint show={introDone} />
+      <Announcer products={products} settings={settings} />
+      <Toaster />
+      <Loader ready={ready && !dataLoading} onHidden={() => { setIntroDone(true); usePlayerStore.getState().startIntro() }} />
+    </div>
+  )
+}
