@@ -193,7 +193,7 @@ export default function ServiceZone({ label, services = [] }) {
         <meshStandardMaterial map={peg} roughness={0.9} />
       </mesh>
 
-      <ZoneSign label={label} position={[0, 3.45, 0.06]} wall />
+      <ZoneSign label={label} icon="services" position={[0, 3.45, 0.06]} wall />
     </group>
   )
 }

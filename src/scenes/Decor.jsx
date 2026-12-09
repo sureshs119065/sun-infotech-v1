@@ -89,7 +89,7 @@ const cached = (key, make) => {
 const toTexture = (c) => {
   const t = new THREE.CanvasTexture(c)
   t.colorSpace = THREE.SRGBColorSpace
-  t.anisotropy = 4
+  t.anisotropy = 8
   return t
 }
 

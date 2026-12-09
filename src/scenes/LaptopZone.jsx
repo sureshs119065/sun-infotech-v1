@@ -61,7 +61,7 @@ export default function LaptopZone({ label, products = [] }) {
       <ZoneCarousel zone="laptops" products={products} />
 
       <Logo position={[0, 3.72, 0.03]} />
-      <ZoneSign label={label} position={[0, 3.1, 1.1]} />
+      <ZoneSign label={label} icon="laptops" position={[0, 3.1, 1.1]} />
     </group>
   )
 }

@@ -28,7 +28,7 @@ function makeWood(tone, horizontal = true) {
   const t = new THREE.CanvasTexture(c)
   t.wrapS = t.wrapT = THREE.RepeatWrapping
   t.colorSpace = THREE.SRGBColorSpace
-  t.anisotropy = 4
+  t.anisotropy = 8
   if (!horizontal) t.rotation = Math.PI / 2
   return t
 }

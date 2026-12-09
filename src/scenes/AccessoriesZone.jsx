@@ -97,7 +97,7 @@ export default function AccessoriesZone({ label, products = [] }) {
 
       <ZoneCarousel zone="accessories" products={products} />
 
-      <ZoneSign label={label} position={[0, 3.45, 0.5]} />
+      <ZoneSign label={label} icon="accessories" position={[0, 3.45, 0.5]} />
     </group>
   )
 }

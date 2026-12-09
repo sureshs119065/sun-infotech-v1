@@ -1,37 +1,90 @@
-import { Suspense } from 'react'
+import { Suspense, useMemo } from 'react'
+import * as THREE from 'three'
 import { RoundedBox, Text } from '@react-three/drei'
 import ErrorBoundary from '../components/ErrorBoundary'
 import { ROOM, COLORS } from './roomConfig'
 
-/* Overhead sign hung from the ceiling on two rods. Zone-local coordinates.
-   Text is large relative to the board so it stays readable at 360px. */
-export default function ZoneSign({ label, position = [0, 3.7, 0.5], minWidth = 2.4, wall = false }) {
-  const width = Math.max(minWidth, label.length * 0.27 + 0.9)
-  const height = 0.62
+// Pictograms (24x24 paths) drawn on a crisp 256px canvas
+const ICON_PATHS = {
+  laptops: ['M4 6h16v10H4z', 'M2 19h20'],
+  mobiles: ['M8 2.5h8a1.5 1.5 0 011.5 1.5v16a1.5 1.5 0 01-1.5 1.5H8A1.5 1.5 0 016.5 20V4A1.5 1.5 0 018 2.5z', 'M11 18.5h2'],
+  accessories: ['M4 14v-2a8 8 0 0116 0v2', 'M3 13h4v7H3z', 'M17 13h4v7h-4z'],
+  services: ['M14.5 6.5a4 4 0 00-5 5L4 17l3 3 5.5-5.5a4 4 0 005-5l-2.5 2.5-2-.5-.5-2z'],
+}
+
+function useIconTexture(icon) {
+  return useMemo(() => {
+    const paths = ICON_PATHS[icon]
+    if (!paths || typeof document === 'undefined') return null
+    const c = document.createElement('canvas')
+    c.width = c.height = 256
+    const g = c.getContext('2d')
+    g.scale(256 / 24, 256 / 24)
+    g.strokeStyle = '#ffffff'
+    g.lineWidth = 1.7
+    g.lineCap = 'round'
+    g.lineJoin = 'round'
+    paths.forEach((d) => g.stroke(new Path2D(d)))
+    const t = new THREE.CanvasTexture(c)
+    t.colorSpace = THREE.SRGBColorSpace
+    t.anisotropy = 8
+    return t
+  }, [icon])
+}
+
+/* Big section name board with a pictogram, hung from the ceiling on two rods (or flat on the wall).
+   Zone-local coordinates. Bright text and green glow so each section reads at a glance, phone or desktop. */
+export default function ZoneSign({ label, icon, position = [0, 3.7, 0.5], minWidth = 3, wall = false }) {
+  const height = 0.8
+  const iconW = icon ? 0.95 : 0
+  const width = Math.max(minWidth, label.length * 0.3 + 0.9 + iconW)
   const rod = Math.max(0.05, ROOM.height - (position[1] + height / 2))
+  const tex = useIconTexture(icon)
+  const textW = width - iconW - 0.5
+  const textX = iconW / 2
   return (
     <group position={position}>
-      <RoundedBox args={[width, height, 0.1]} radius={0.05} smoothness={3} castShadow>
-        <meshStandardMaterial color={COLORS.black} roughness={0.45} />
+      <RoundedBox args={[width, height, 0.12]} radius={0.06} smoothness={4} castShadow>
+        <meshStandardMaterial color={COLORS.black} roughness={0.4} />
       </RoundedBox>
+      <mesh position={[0, -height / 2 + 0.035, 0.066]}>
+        <planeGeometry args={[width - 0.2, 0.05]} />
+        <meshBasicMaterial color={COLORS.green} toneMapped={false} />
+      </mesh>
       {!wall && [-1, 1].map((s) => (
         <mesh key={s} position={[s * (width / 2 - 0.25), height / 2 + rod / 2, 0]}>
-          <cylinderGeometry args={[0.012, 0.012, rod, 6]} />
+          <cylinderGeometry args={[0.014, 0.014, rod, 6]} />
           <meshStandardMaterial color="#2a2a2a" roughness={0.5} />
         </mesh>
       ))}
+      {tex && (
+        <group position={[-width / 2 + 0.2 + 0.3, 0.02, 0.066]}>
+          <mesh position={[0, 0, -0.001]}>
+            <circleGeometry args={[0.31, 40]} />
+            <meshBasicMaterial color={COLORS.green} toneMapped={false} />
+          </mesh>
+          <mesh>
+            <planeGeometry args={[0.46, 0.46]} />
+            <meshBasicMaterial map={tex} transparent toneMapped={false} />
+          </mesh>
+        </group>
+      )}
       <ErrorBoundary>
         <Suspense fallback={null}>
           <Text
-            position={[0, 0, 0.056]}
-            fontSize={0.34}
-            letterSpacing={0.08}
-            maxWidth={width - 0.3}
-            color="#F5F3EF"
+            position={[textX, 0.02, 0.068]}
+            fontSize={0.4}
+            letterSpacing={0.06}
+            maxWidth={textW}
+            color="#ffffff"
+            outlineWidth={0.012}
+            outlineColor="#16A34A"
             anchorX="center"
             anchorY="middle"
+            fontWeight={700}
           >
             {label}
+            <meshBasicMaterial color="#ffffff" toneMapped={false} />
           </Text>
         </Suspense>
       </ErrorBoundary>

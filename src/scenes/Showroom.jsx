@@ -192,7 +192,7 @@ export default function Showroom({ settings, services, products = [], offers = [
   const [introDone, setIntroDone] = useState(false)
   useAmbient()
   useShortcuts(settings)
-  const maxQuality = lowPower ? 1 : 2 // phones never go above the medium tier
+  const maxQuality = 2 // auto quality (PerformanceMonitor) lowers it only if the device struggles
   useEffect(() => { setQuality(maxQuality) }, [maxQuality, setQuality])
   useProductDeepLink(products, !dataLoading)
   const wasOffline = useRef(false)
@@ -210,7 +210,7 @@ export default function Showroom({ settings, services, products = [], offers = [
 
   const start = STORE_POSE[isMobilePortrait ? 'mobile' : 'desktop']
   const fov = fovFor(width, height)
-  const dprMax = Math.min(lowPower ? 1.5 : 2, [1, 1.5, 2][quality]) // dpr [1, 1.5] on phones
+  const dprMax = [1, 1.5, 2][quality]
 
   return (
     <div
@@ -224,7 +224,7 @@ export default function Showroom({ settings, services, products = [], offers = [
         shadows
         dpr={[1, dprMax]}
         camera={{ fov, position: start.pos, near: 0.1, far: 60 }}
-        gl={{ antialias: !lowPower, powerPreference: lowPower ? 'default' : 'high-performance' }}
+        gl={{ antialias: true, powerPreference: lowPower ? 'default' : 'high-performance' }}
         onCreated={({ gl }) => {
           setReady(true)
           // If the GPU drops the context, fall back to the Classic Shop instead of a blank screen

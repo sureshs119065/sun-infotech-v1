@@ -90,7 +90,7 @@ export default function MobileZone({ label, products = [] }) {
 
       <ZoneCarousel zone="mobiles" products={products} />
 
-      <ZoneSign label={label} position={[0, top + 0.5, 0.45]} />
+      <ZoneSign label={label} icon="mobiles" position={[0, 3.78, 0.62]} />
     </group>
   )
 }
