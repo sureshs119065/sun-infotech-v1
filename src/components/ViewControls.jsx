@@ -38,7 +38,7 @@ export default function ViewControls() {
           <motion.div
             key="views"
             className="fixed z-30"
-            style={{ top: 'calc(max(env(safe-area-inset-top), 0.5rem) + 3.6rem)', right: 'max(env(safe-area-inset-right), 0.75rem)' }}
+            style={{ top: 'calc(max(env(safe-area-inset-top), 0.5rem) + 6.3rem)', right: 'max(env(safe-area-inset-right), 0.75rem)' }}
             initial={{ opacity: 0, y: -6 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -6 }}

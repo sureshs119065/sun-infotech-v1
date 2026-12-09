@@ -13,7 +13,7 @@ export default function StoreHeader({ name = 'Sun Infotech' }) {
           </svg>
         </span>
         <div className="text-left leading-none">
-          <h1 className="font-display text-lg font-extrabold uppercase tracking-wide text-ink">{name}</h1>
+          <h1 className="whitespace-nowrap font-display text-base font-extrabold uppercase tracking-wide text-ink xs:text-lg">{name}</h1>
           <p className="mt-0.5 hidden text-[10px] font-semibold tracking-[0.32em] text-wood-dark md:block">VIRTUAL STORE</p>
         </div>
       </div>

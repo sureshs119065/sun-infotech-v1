@@ -15,7 +15,7 @@ export function fovFor(width, height) {
   }
   return portrait ? 58 : FOV.desktop
 }
-export const PORTRAIT_SCALE = 1.45 // zone distance multiplier on portrait phones
+export const PORTRAIT_SCALE = 1.0 // zone distance multiplier on portrait phones
 
 // Free-orbit start pose (the same view as the step 2 preview)
 export const STORE_POSE = {

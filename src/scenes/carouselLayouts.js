@@ -9,7 +9,7 @@ import { zoneForCategory } from '../store/cameraStore'
 
 export const GROW = 1.35 // focused item scale-up
 // Display scale per model kind: showroom pieces are drawn larger than life so they read at 360px
-export const DISPLAY = { laptop: 1.5, desktop: 0.8, allInOne: 0.95, phone: 2.2, headphones: 1.5, smartwatch: 3.2, powerbank: 2.4 }
+export const DISPLAY = { laptop: 2.0, desktop: 1.0, allInOne: 1.1, phone: 2.8, headphones: 2.0, smartwatch: 3.8, powerbank: 3.0 }
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v))
 const kindOf = (p) => modelKind(p)

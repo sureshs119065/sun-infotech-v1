@@ -59,7 +59,7 @@ export default function ZoneLabel({ settings }) {
           <motion.div
             key={mode}
             className="fixed left-1/2 z-20 pointer-events-none"
-            style={{ top: 'calc(max(env(safe-area-inset-top), 0.5rem) + 3.3rem)', x: '-50%', maxWidth: 'calc(100vw - 1.5rem - env(safe-area-inset-left) - env(safe-area-inset-right))' }}
+            style={{ top: 'calc(max(env(safe-area-inset-top), 0.5rem) + 3.3rem)', x: '-50%', maxWidth: 'calc(100vw - 9.5rem)' }}
             initial={{ opacity: 0, y: -8 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0 }}
