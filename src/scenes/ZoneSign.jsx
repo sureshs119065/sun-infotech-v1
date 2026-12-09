@@ -1,6 +1,7 @@
-import { Suspense, useMemo } from 'react'
+import { Suspense, useMemo, useRef } from 'react'
 import * as THREE from 'three'
-import { RoundedBox, Text } from '@react-three/drei'
+import { Center, RoundedBox, Text3D } from '@react-three/drei'
+import font from 'three/examples/fonts/helvetiker_bold.typeface.json'
 import ErrorBoundary from '../components/ErrorBoundary'
 import { ROOM, COLORS } from './roomConfig'
 
@@ -30,6 +31,21 @@ function useIconTexture(icon) {
     t.anisotropy = 8
     return t
   }, [icon])
+}
+
+// Bundled-font 3D lettering (no CDN, so the CSP cannot block it), scaled to fit the board
+function FitText({ children, maxW, maxH }) {
+  const g = useRef()
+  return (
+    <group ref={g}>
+      <Center onCentered={({ width, height }) => g.current?.scale.setScalar(Math.min(1.25, maxW / width, maxH / height))}>
+        <Text3D font={font} size={0.36} height={0.025} curveSegments={4} bevelEnabled={false} letterSpacing={0.02}>
+          {children}
+          <meshBasicMaterial color="#ffffff" toneMapped={false} />
+        </Text3D>
+      </Center>
+    </group>
+  )
 }
 
 /* Big section name board with a pictogram, hung from the ceiling on two rods (or flat on the wall).
@@ -71,21 +87,9 @@ export default function ZoneSign({ label, icon, position = [0, 3.7, 0.5], minWid
       )}
       <ErrorBoundary>
         <Suspense fallback={null}>
-          <Text
-            position={[textX, 0.02, 0.068]}
-            fontSize={0.4}
-            letterSpacing={0.06}
-            maxWidth={textW}
-            color="#ffffff"
-            outlineWidth={0.012}
-            outlineColor="#16A34A"
-            anchorX="center"
-            anchorY="middle"
-            fontWeight={700}
-          >
-            {label}
-            <meshBasicMaterial color="#ffffff" toneMapped={false} />
-          </Text>
+          <group position={[textX, 0.02, 0.07]}>
+            <FitText maxW={textW} maxH={0.46}>{label}</FitText>
+          </group>
         </Suspense>
       </ErrorBoundary>
     </group>
