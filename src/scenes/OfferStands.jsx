@@ -255,6 +255,7 @@ function Stand({ offer, slot }) {
 
       {/* invisible tap target a little bigger than the banner */}
       <mesh
+        userData={{ label: 'Offer' }}
         position={[0, CY, 0.03]}
         onClick={(e) => {
           if (!canTap(e)) return

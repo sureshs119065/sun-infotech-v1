@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { usePlayerStore } from '../store/playerStore'
 import { useCameraStore } from '../store/cameraStore'
+import { useUiStore } from '../store/uiStore'
 
 /* View switch (Top / 3rd / 1st, key V) under the settings gear, and the "Skip intro" pill. */
 const VIEWS = [
@@ -16,6 +17,11 @@ export default function ViewControls() {
   const intro = usePlayerStore((s) => s.intro)
   const setViewMode = usePlayerStore((s) => s.setViewMode)
   const mode = useCameraStore((s) => s.mode)
+  const editControls = useUiStore((s) => s.editControls)
+  const setEditControls = useUiStore((s) => s.setEditControls)
+  const resetControlPos = useUiStore((s) => s.resetControlPos)
+  const joyMode = useUiStore((s) => s.joyMode)
+  const runButton = useUiStore((s) => s.runButton)
 
   useEffect(() => {
     const onKey = (e) => {
@@ -23,6 +29,7 @@ export default function ViewControls() {
       const ps = usePlayerStore.getState()
       const cs = useCameraStore.getState()
       if (e.key === 'Escape' && ps.intro === 'playing') return ps.finishIntro()
+      if (e.key === 'Escape' && useUiStore.getState().editControls) return useUiStore.getState().setEditControls(false)
       if ((e.key === 'v' || e.key === 'V') && !e.repeat && cs.mode === 'store' && !cs.uiOpen && ps.intro === 'done') ps.cycleView()
     }
     window.addEventListener('keydown', onKey)
@@ -30,6 +37,7 @@ export default function ViewControls() {
   }, [])
 
   const show = mode === 'store' && intro === 'done'
+  const editing = show && editControls
 
   return (
     <>
@@ -64,6 +72,31 @@ export default function ViewControls() {
                   </button>
                 )
               })}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {editing && (
+          <motion.div
+            key="edit"
+            className="tn-ctl glass fixed left-1/2 z-40 w-[min(22rem,calc(100vw-1.5rem))] rounded-3xl p-3 text-center"
+            style={{ top: 'calc(max(env(safe-area-inset-top), 0.5rem) + 4.2rem)', x: '-50%' }}
+            initial={{ opacity: 0, y: -6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: 0.2 }}
+            role="region"
+            aria-label="Edit controls"
+          >
+            <p className="text-sm font-semibold text-ink">
+              {joyMode === 'fixed' || runButton ? 'Drag the controls to move them.' : 'Nothing to move yet.'}
+            </p>
+            {joyMode !== 'fixed' && <p className="text-xs leading-snug text-ink/70">The joystick floats under your thumb. Choose Fixed in Settings to place it{runButton ? '.' : ', or turn on the Run button.'}</p>}
+            <div className="mt-2 flex justify-center gap-2">
+              <button type="button" onClick={resetControlPos} className="tap rounded-pill bg-ink/10 px-4 text-sm font-semibold text-ink">Reset</button>
+              <button type="button" onClick={() => setEditControls(false)} className="tap rounded-pill bg-ink px-5 text-sm font-semibold text-white">Done</button>
             </div>
           </motion.div>
         )}

@@ -5,7 +5,7 @@ import * as THREE from 'three'
 import { useCameraStore } from '../store/cameraStore'
 import { FOV, STORE_POSE, zonePose, zoneRight, applyLimits, topPose } from './cameraPoses'
 import { armLength } from './characters/collision'
-import { usePlayerStore, buzz, held, dragState } from '../store/playerStore'
+import { usePlayerStore, buzz, held, dragState, touchCfg } from '../store/playerStore'
 import { useUiStore } from '../store/uiStore'
 import { DRAG_THRESHOLD, ROOM } from './roomConfig'
 import { prefersReducedMotion } from '../lib/motion'
@@ -21,6 +21,12 @@ const RETURN_MS = 1200 // the fly-back to the store always ends after this long
 const RETURN_K = 0.6 // fly-back smoothing at the start, eased down to the normal constant
 const BLEND_MS = 480 // ease-in of every zone enter / leave move (the camera accelerates, then settles)
 const sstep = (x) => { const t = clamp(x, 0, 1); return t * t * (3 - 2 * t) }
+const TAP_MS = 250 // a touch longer than this is a look-drag / press, never a tap on a product
+const STEER_DEAD = 0.25 // steer mode: dead zone, share of the half-width / half-height around the centre
+const STEER_MAX = Math.PI / 2 // steer mode: top turn speed (rad/s, about 90 deg/s) at the screen edge
+const STEER_PITCH = 0.12 // steer mode: pitch range (rad), small on purpose
+const KEY_TURN = 1.5 // Z / X and [ ] turn speed (rad/s, about 86 deg/s)
+const TOUCH_MAXV = 6 // touch look inertia: top speed (rad/s)
 const FOLLOW_K = 0.1 // third person / top: SAME damping constant for camera position and target
 
 export default function CameraRig({ mobilePortrait, isMobile, fov }) {
@@ -46,6 +52,11 @@ export default function CameraRig({ mobilePortrait, isMobile, fov }) {
   const sph = useRef(new THREE.Spherical())
   const off = useRef(new THREE.Vector3())
   const lean = useRef({ hy: 0, hp: 0 }) // store view: mouse lean offset (never accumulates)
+  const steer = useRef({ rate: 0, hp: 0, key: 0 }) // store view: steer turn rate (rad/s, damped), steer pitch offset, key turn rate
+  const turnKeys = useRef({ l: false, r: false }) // Z / [ = left, X / ] = right
+  const gyro = useRef({ y: 0, p: 0, ry: 0, rp: 0 }) // gyro look: small offset on top of touch look (rad), and the latest turn rates (rad/s)
+  const gyroOn = useUiStore((s) => s.gyro)
+  const inertia = useRef({ vy: 0, vp: 0 }) // touch look: coasting speed after the finger lifts (rad/s)
   const ptr = useRef({ x: 0, y: 0, in: false, drag: false, down: false }) // mouse position (-1..1), hover, drag (moved > threshold), pressed
   const portrait = useRef(mobilePortrait)
   portrait.current = mobilePortrait
@@ -65,8 +76,17 @@ export default function CameraRig({ mobilePortrait, isMobile, fov }) {
     let pinch = 0
     let zoneDrag = null // { id, x, y }
     let moved = 0
+    let t0 = 0 // when the look finger went down
+    let lastT = 0 // time of its last move
+    const vel = { vy: 0, vp: 0 } // smoothed finger speed (rad/s)
     const inStore = () => useCameraStore.getState().mode === 'store'
     const cam = () => usePlayerStore.getState().cam
+    const steerOn = () => useUiStore.getState().lookMode === 'steer' && hover.current && !prefersReducedMotion() // steer replaces mouse dragging (not under Reduce motion)
+    const inMoveZone = (e) => {
+      if (!touchCfg.joy) return false // no joystick live: the whole screen looks
+      const r = el.getBoundingClientRect()
+      return (e.clientX - r.left < r.width / 2) === touchCfg.moveLeft
+    }
     const sign = () => (useUiStore.getState().invertLook ? -1 : 1)
     const grab = (id) => { try { el.setPointerCapture(id) } catch { /* ignore */ } }
     const free = (id) => { try { if (el.hasPointerCapture?.(id)) el.releasePointerCapture(id) } catch { /* ignore */ } }
@@ -79,7 +99,7 @@ export default function CameraRig({ mobilePortrait, isMobile, fov }) {
         ptr.current.drag = true
         dragState.active = true
       }
-      if (type === 'mouse') document.body.style.cursor = 'grabbing'
+      if (type === 'mouse' && useUiStore.getState().lookMode !== 'steer') document.body.style.cursor = 'grabbing'
     }
     const clearDrag = () => {
       if (ptr.current.drag) dragState.until = performance.now() + 150 // the tap that ends a drag is not a click
@@ -96,19 +116,29 @@ export default function CameraRig({ mobilePortrait, isMobile, fov }) {
       lookId = null
       pinch = 0
       zoneDrag = null
+      inertia.current.vy = 0
+      inertia.current.vp = 0
       clearDrag()
     }
     const down = (e) => {
       if (e.pointerType === 'mouse' && e.button !== 0) return
       if (inStore()) {
         if (usePlayerStore.getState().viewMode === 'top') return // top view: tap the floor to walk
+        if (e.pointerType === 'mouse' ? steerOn() : inMoveZone(e)) return // steer: the mouse never drags; touch: the move half belongs to the joystick
         pts.set(e.pointerId, { x: e.clientX, y: e.clientY })
         grab(e.pointerId)
-        if (pts.size === 1) { lookId = e.pointerId; moved = 0 }
+        if (pts.size === 1) {
+          lookId = e.pointerId
+          moved = 0
+          t0 = lastT = performance.now()
+          vel.vy = vel.vp = 0
+          inertia.current.vy = inertia.current.vp = 0 // a new touch stops the coasting
+        }
         else if (pts.size === 2) { lookId = null; pinch = pinchDist(); markDrag('touch') }
         return
       }
       if (e.pointerType === 'touch') return
+      if (steerOn() && useUiStore.getState().steerZones) return // steer: zones are looked at with the mouse position, no drag
       zoneDrag = { id: e.pointerId, x: e.clientX, y: e.clientY }
       grab(e.pointerId)
       ptr.current.down = true
@@ -132,9 +162,21 @@ export default function CameraRig({ mobilePortrait, isMobile, fov }) {
         }
         if (e.pointerId !== lookId) return
         const first = vm === 'first'
-        const sg = sign()
-        c.ty -= sg * dx * (first ? 0.004 : 0.0045) // drag right -> look right
-        c.tp = first ? clamp(c.tp - sg * dy * 0.003, -0.6, 0.6) : clamp(c.tp - sg * dy * 0.0035, -0.65, 0.35) // drag up -> look up
+        const touchy = e.pointerType !== 'mouse'
+        const ui0 = useUiStore.getState()
+        const sg = sign() * (touchy ? ui0.touchSens : 1)
+        const sgp = sg * (touchy && ui0.invertY ? -1 : 1) // Invert Y (touch) flips up / down only
+        const dYaw = -sg * dx * (first ? 0.004 : 0.0045) // drag right -> look right
+        const tp0 = c.tp
+        c.ty += dYaw
+        c.tp = first ? clamp(c.tp - sgp * dy * 0.003, -0.6, 0.6) : clamp(c.tp - sgp * dy * 0.0035, -0.65, 0.35) // drag up -> look up
+        if (touchy) { // finger speed for the inertia (smoothed)
+          const now = performance.now()
+          const dts = Math.max(0.001, (now - lastT) / 1000)
+          lastT = now
+          vel.vy += (dYaw / dts - vel.vy) * 0.4
+          vel.vp += ((c.tp - tp0) / dts - vel.vp) * 0.4
+        }
         moved += Math.abs(dx) + Math.abs(dy)
         if (moved > DRAG_THRESHOLD) markDrag(e.pointerType)
         return
@@ -156,8 +198,17 @@ export default function CameraRig({ mobilePortrait, isMobile, fov }) {
       }
     }
     const up = (e) => {
+      const wasLook = e.pointerId === lookId
       if (pts.delete(e.pointerId)) {
         free(e.pointerId)
+        if (wasLook && e.pointerType !== 'mouse') {
+          const now = performance.now()
+          if (now - t0 > TAP_MS) dragState.until = now + 150 // a press held longer than a tap never opens a product
+          if (pts.size === 0 && moved > DRAG_THRESHOLD && now - lastT < 80 && !prefersReducedMotion()) {
+            inertia.current.vy = clamp(vel.vy, -TOUCH_MAXV, TOUCH_MAXV) // flick: keep turning, then ease out
+            inertia.current.vp = clamp(vel.vp, -TOUCH_MAXV, TOUCH_MAXV)
+          }
+        }
         if (pts.size === 1) { lookId = [...pts.keys()][0]; pinch = 0; moved = DRAG_THRESHOLD + 1 } // after a pinch the last finger keeps looking
         else if (pts.size === 0) lookId = null
         else pinch = pinchDist()
@@ -184,12 +235,15 @@ export default function CameraRig({ mobilePortrait, isMobile, fov }) {
     const stop = (e) => e.preventDefault()
     const stopTouch = (e) => e.cancelable && e.preventDefault()
     const out = () => { ptr.current.in = false; endAll() }
+    const multi = (e) => { if (e.touches && e.touches.length > 1 && e.cancelable) e.preventDefault() } // no browser pinch-zoom / page gestures from a 2-finger touch
     el.addEventListener('pointermove', hoverMove)
     el.addEventListener('pointerleave', hoverOut)
     el.addEventListener('pointerdown', down)
     el.addEventListener('wheel', wheel, { passive: false })
     el.addEventListener('contextmenu', stop)
     el.addEventListener('selectstart', stop)
+    el.addEventListener('dragstart', stop)
+    el.addEventListener('touchstart', multi, { passive: false })
     el.addEventListener('touchmove', stopTouch, { passive: false })
     el.addEventListener('lostpointercapture', up)
     window.addEventListener('pointermove', move)
@@ -218,6 +272,8 @@ export default function CameraRig({ mobilePortrait, isMobile, fov }) {
       el.removeEventListener('pointerleave', hoverOut)
       el.removeEventListener('contextmenu', stop)
       el.removeEventListener('selectstart', stop)
+      el.removeEventListener('dragstart', stop)
+      el.removeEventListener('touchstart', multi)
       el.removeEventListener('touchmove', stopTouch)
       el.removeEventListener('lostpointercapture', up)
       window.removeEventListener('pointermove', move)
@@ -233,6 +289,62 @@ export default function CameraRig({ mobilePortrait, isMobile, fov }) {
       unsubView()
     }
   }, [gl])
+
+  // Gyro look (Settings, off by default): turn rates from the phone, mapped by screen rotation, applied in useFrame as a small offset
+  useEffect(() => {
+    const g = gyro.current
+    g.ry = 0
+    g.rp = 0
+    if (!gyroOn) return
+    const DEG = Math.PI / 180
+    const onMotion = (e) => {
+      const r = e.rotationRate
+      if (!r) return
+      const a = (((screen.orientation && screen.orientation.angle) ?? window.orientation ?? 0) + 360) % 360
+      let yawR
+      let xR
+      if (a === 90) { yawR = r.beta; xR = -r.gamma } else if (a === 180) { yawR = -r.gamma; xR = -r.beta } else if (a === 270) { yawR = -r.beta; xR = r.gamma } else { yawR = r.gamma; xR = r.beta }
+      g.ry = (yawR || 0) * DEG // phone turns left -> view turns left
+      g.rp = -(xR || 0) * DEG // top of the phone tilts away -> look up
+    }
+    const zero = () => { g.ry = 0; g.rp = 0 }
+    window.addEventListener('devicemotion', onMotion)
+    window.addEventListener('blur', zero)
+    document.addEventListener('visibilitychange', zero)
+    return () => {
+      window.removeEventListener('devicemotion', onMotion)
+      window.removeEventListener('blur', zero)
+      document.removeEventListener('visibilitychange', zero)
+      zero()
+    }
+  }, [gyroOn])
+
+  // Keyboard turning: Z / [ turn left, X / ] turn right (the view keeps turning while held, damped in useFrame)
+  useEffect(() => {
+    const k = turnKeys.current
+    const typing = (t) => !!t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))
+    const L = (c) => c === 'KeyZ' || c === 'BracketLeft'
+    const Rr = (c) => c === 'KeyX' || c === 'BracketRight'
+    const dn = (e) => {
+      if (typing(e.target) || e.ctrlKey || e.metaKey || e.altKey) return
+      if (L(e.code)) { k.l = true; e.preventDefault() } else if (Rr(e.code)) { k.r = true; e.preventDefault() }
+    }
+    const upk = (e) => { if (L(e.code)) k.l = false; else if (Rr(e.code)) k.r = false }
+    const clr = () => { k.l = false; k.r = false }
+    window.addEventListener('keydown', dn)
+    window.addEventListener('keyup', upk)
+    window.addEventListener('blur', clr)
+    document.addEventListener('visibilitychange', clr)
+    const unsub = useCameraStore.subscribe((st, prev) => { if (st.uiOpen && !prev.uiOpen) clr() })
+    return () => {
+      window.removeEventListener('keydown', dn)
+      window.removeEventListener('keyup', upk)
+      window.removeEventListener('blur', clr)
+      document.removeEventListener('visibilitychange', clr)
+      unsub()
+      clr()
+    }
+  }, [])
 
   useEffect(() => {
     const mq = window.matchMedia('(hover: hover) and (pointer: fine)')
@@ -299,11 +411,56 @@ export default function CameraRig({ mobilePortrait, isMobile, fov }) {
 
     if (st.mode === 'store') {
       const { cam, motion: m } = usePlayerStore.getState()
+      const ui = useUiStore.getState()
+      const S = steer.current
+      {
+        const ps = usePlayerStore.getState()
+        const sg = ui.invertLook ? -1 : 1
+        // Steer mode (mouse): 25% dead zone, smoothstep up to ~90 deg/s at the edge, small pitch range, fully damped.
+        // Stops when the pointer leaves the canvas (UI, other window), a panel is open, the tab is hidden, during the intro
+        // and with Reduce motion (no auto-steer).
+        let tr = 0
+        let tpit = 0
+        if (ui.lookMode === 'steer' && hover.current && ptr.current.in && !ptr.current.drag && !ptr.current.down && !st.uiOpen && !calm && ps.viewMode !== 'top' && ps.intro === 'done' && !document.hidden) {
+          const ux = Math.max(0, (Math.abs(ptr.current.x) - STEER_DEAD) / (1 - STEER_DEAD))
+          const uy = Math.max(0, (Math.abs(ptr.current.y) - STEER_DEAD) / (1 - STEER_DEAD))
+          tr = -Math.sign(ptr.current.x) * sstep(ux) * STEER_MAX * sg // mouse right -> look right (ty decreases)
+          tpit = Math.sign(ptr.current.y) * sstep(uy) * STEER_PITCH * sg // mouse up -> look up
+        }
+        easing.damp(S, 'rate', tr, 0.25, dt)
+        easing.damp(S, 'hp', tpit, 0.3, dt)
+        // Z / X and [ ] : keyboard turning, same in every look mode
+        const tk = ps.viewMode !== 'top' && !st.uiOpen && ps.intro === 'done' ? (turnKeys.current.r ? 1 : 0) - (turnKeys.current.l ? 1 : 0) : 0
+        easing.damp(S, 'key', tk * KEY_TURN, calm ? 0.02 : 0.1, dt)
+        if (Math.abs(S.rate) > 1e-4) cam.ty += S.rate * dt
+        if (Math.abs(S.key) > 1e-4) cam.ty -= S.key * dt
+        // gyro: a small, self-centring offset (max about 20 deg yaw / 11 deg pitch); none in top view, with a panel open or with Reduce motion
+        const G = gyro.current
+        if (ui.gyro && !calm && ps.viewMode !== 'top' && !st.uiOpen && ps.intro === 'done') {
+          const ry = Math.abs(G.ry) < 0.035 ? 0 : G.ry // ignore hand tremor (about 2 deg/s)
+          const rp = Math.abs(G.rp) < 0.035 ? 0 : G.rp
+          G.y = clamp(G.y + ry * dt, -0.35, 0.35)
+          G.p = clamp(G.p + rp * dt, -0.2, 0.2)
+        }
+        easing.damp(G, 'y', 0, 2.5, dt)
+        easing.damp(G, 'p', 0, 2.5, dt)
+        // touch look inertia: coast after a flick, ease out (none with Reduce motion)
+        const I = inertia.current
+        if (I.vy || I.vp) {
+          if (calm || Math.abs(I.vy) + Math.abs(I.vp) < 0.02) { I.vy = 0; I.vp = 0 } else {
+            cam.ty += I.vy * dt
+            cam.tp = ps.viewMode === 'first' ? clamp(cam.tp + I.vp * dt, -0.6, 0.6) : clamp(cam.tp + I.vp * dt, -0.65, 0.35)
+            const k = Math.exp(-dt * 4.5)
+            I.vy *= k
+            I.vp *= k
+          }
+        }
+      }
       // third person: the view turns toward where the customer walks (forward and sideways, not backwards),
       // never while the person is dragging / just dragged, so manual looking is not fought
       {
         const vmode = usePlayerStore.getState().viewMode
-        const free = !ptr.current.down && !ptr.current.drag && !dragState.active && performance.now() - dragState.until > 1500
+        const free = !ptr.current.down && !ptr.current.drag && !dragState.active && performance.now() - dragState.until > 1500 && Math.abs(S.rate) < 0.02 && Math.abs(S.key) < 0.02 && Math.abs(inertia.current.vy) < 0.05
         if (vmode === 'third' && free && m.speed > 0.8) {
           const df = m.face - cam.ty
           if (Math.abs(Math.atan2(Math.sin(df), Math.cos(df))) < 1.7) easing.dampAngle(cam, 'ty', m.face, 0.7, dt)
@@ -323,14 +480,14 @@ export default function CameraRig({ mobilePortrait, isMobile, fov }) {
       let hp = 0
       let moveHeld = false
       for (let i = 0; i < MOVE_KEYS.length; i++) if (held.has(MOVE_KEYS[i])) { moveHeld = true; break }
-      if (viewMode !== 'top' && useUiStore.getState().mouseLean && hover.current && ptr.current.in && !ptr.current.drag && !ptr.current.down && !moveHeld && !st.uiOpen && !calm) {
+      if (viewMode !== 'top' && ui.mouseLean && ui.lookMode === 'drag' && hover.current && ptr.current.in && !ptr.current.drag && !ptr.current.down && !moveHeld && !st.uiOpen && !calm) {
         const px = ptr.current.x
         hx = -Math.sign(px) * Math.max(0, (Math.abs(px) - 0.25) / 0.75) * (viewMode === 'first' ? 0.15 : 0.2)
         hp = ptr.current.y * 0.05
       }
       easing.damp(Ln, 'hy', hx, 0.4, dt)
       easing.damp(Ln, 'hp', hp, 0.4, dt)
-      cam.eyaw = cam.yaw + Ln.hy // what the camera shows: movement is relative to this, so W is always "up" on screen
+      cam.eyaw = cam.yaw + Ln.hy + gyro.current.y // what the camera shows: movement is relative to this, so W is always "up" on screen
 
       const holdTop = intro === 'wait' || (intro === 'playing' && now - introStart < 1400)
       const K = calm ? 0.05 : FOLLOW_K
@@ -342,7 +499,7 @@ export default function CameraRig({ mobilePortrait, isMobile, fov }) {
         if (intro === 'wait') { kPos = 0.2; kTgt = 0.2 }
       } else if (viewMode === 'first') {
         const yaw = cam.eyaw
-        const pitch = Math.min(0.6, Math.max(-0.6, cam.pitch + Ln.hp))
+        const pitch = Math.min(0.6, Math.max(-0.6, cam.pitch + Ln.hp + S.hp + gyro.current.p))
         const cp = Math.cos(pitch)
         const lx = -Math.sin(yaw) * cp
         const lz = -Math.cos(yaw) * cp
@@ -359,7 +516,7 @@ export default function CameraRig({ mobilePortrait, isMobile, fov }) {
         kTgt = 0.04
       } else {
         const yaw = cam.eyaw
-        const pitch = Math.min(0.5, Math.max(-0.75, cam.pitch + Ln.hp))
+        const pitch = Math.min(0.5, Math.max(-0.75, cam.pitch + Ln.hp + S.hp + gyro.current.p))
         const cp = Math.cos(pitch)
         const ph = portrait.current
         const ls = landscape.current
@@ -438,7 +595,8 @@ export default function CameraRig({ mobilePortrait, isMobile, fov }) {
     const lp = prod ? 0.22 : 0.32
     let tHy = 0
     let tHp = 0
-    if (hover.current && ptr.current.in && !ptr.current.down && !calm) {
+    const ui2 = useUiStore.getState()
+    if (hover.current && ptr.current.in && !ptr.current.down && !calm && (ui2.lookMode !== 'steer' || ui2.steerZones)) { // steer: "Look without clicking" can turn this off
       const k = prod ? 0.45 : 0.75
       const zx = Math.sign(ptr.current.x) * Math.max(0, (Math.abs(ptr.current.x) - 0.06) / 0.94)
       tHy = -zx * k

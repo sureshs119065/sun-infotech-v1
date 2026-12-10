@@ -216,6 +216,7 @@ export default function Player() {
         <mesh
           rotation-x={-Math.PI / 2}
           position={[0, 0.02, 0]}
+          userData={{ floor: true }}
           onClick={(e) => {
             if (e.delta > DRAG_THRESHOLD || dragState.active || performance.now() < dragState.until) return
             e.stopPropagation()

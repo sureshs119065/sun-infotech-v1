@@ -10,15 +10,25 @@ const ICONS = [
   'M7 7h10v10H7zM10 10h4v4h-4zM9 3v4M15 3v4M9 17v4M15 17v4M3 9h4M3 15h4M17 9h4M17 15h4',
   'M13 2L4 14h7l-1 8 9-12h-7z',
 ]
-const TIPS = [
-  'Drag to look around',
-  'Tap a zone below to walk over',
-  'Tap a product to see its details',
+const TIPS_TOUCH = [
+  'Left thumb walks, drag on the right to look',
+  'Push the stick to the edge to run',
+  'Pinch to zoom, tap a product to open it',
+  'Tap a zone in the bar to walk there',
   'Orders and bookings finish on WhatsApp',
 ]
+const TIPS_DESKTOP = [
+  'W A S D to walk, hold Shift to run',
+  'Drag the mouse to look, scroll to zoom',
+  'Press E in a zone, or keys 1 to 4 to visit',
+  'Z / X or [ ] turn the view',
+  'Orders and bookings finish on WhatsApp',
+]
+const isTouch = () => typeof window !== 'undefined' && ((window.matchMedia?.('(any-pointer: coarse)').matches ?? false) || (navigator.maxTouchPoints || 0) > 0)
 
 // Branded loading screen. After a few seconds on a slow device it offers the Lite shop.
-export default function LoadingScreen({ pct = 8, name = 'Sun Infotech', showLite = false, onLite }) {
+export default function LoadingScreen({ pct = 8, name = 'Sun Infotech', showLite = false, onLite, note = '' }) {
+  const [TIPS] = useState(() => (isTouch() ? TIPS_TOUCH : TIPS_DESKTOP)) // control tips match the device
   const [tip, setTip] = useState(0)
   useEffect(() => {
     if (prefersReducedMotion()) return
@@ -47,6 +57,7 @@ export default function LoadingScreen({ pct = 8, name = 'Sun Infotech', showLite
           <div className="h-full bg-brand transition-[width] duration-300 ease-out" style={{ width: `${pct}%` }} />
         </div>
         <p className="mt-3 min-h-[1.25rem] text-sm text-ink/70" aria-hidden="true">{TIPS[tip]}</p>
+        {note && <p className="mt-1 text-xs font-semibold text-ink/60" role="status">{note}</p>}
         {showLite && onLite && (
           <button type="button" onClick={onLite} className="mt-4 min-h-tap rounded-pill border border-ink/20 bg-white px-5 text-sm font-semibold active:bg-ink/5">
             Taking long? Use Lite mode

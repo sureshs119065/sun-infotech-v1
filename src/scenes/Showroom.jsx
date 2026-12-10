@@ -13,11 +13,13 @@ import ColorLights from './ColorLights'
 import StoreGuide from './StoreGuide'
 import Atmosphere from './Atmosphere'
 import LocalEnv from './LocalEnv'
-import { TierController, startTier, startDpr } from './perf/quality'
+import { TierController, StableFrames, startTier, startDpr } from './perf/quality'
 import { PerfProbe, PerfOverlay } from './perf/PerfStats'
 import CameraRig from './CameraRig'
 import Player from './characters/Player'
 import Npcs from './characters/Npcs'
+import { CrosshairProbe, CrosshairHud } from './Crosshair'
+import PointerLook from '../components/PointerLook'
 import Joystick from '../components/Joystick'
 import Minimap from '../components/Minimap'
 import ViewControls from '../components/ViewControls'
@@ -100,6 +102,7 @@ function ZoneHits() {
     <mesh
       key={zone}
       position={pos}
+      userData={{ zone }}
       onClick={(e) => {
         if (e.delta > DRAG_THRESHOLD || dragState.active || performance.now() < dragState.until) return
         if (useCameraStore.getState().mode !== 'store') return // a product click ahead of this already took over
@@ -190,7 +193,7 @@ function SafeEnvironment() {
   )
 }
 
-function Loader({ ready, onHidden }) {
+function Loader({ ready, warming, onHidden }) {
   const { active, progress } = useProgress()
   const setLite = useUiStore((s) => s.setLite)
   const [hide, setHide] = useState(false)
@@ -215,7 +218,7 @@ function Loader({ ready, onHidden }) {
     <AnimatePresence onExitComplete={onHidden}>
       {!hide && (
         <motion.div key="loader" className="fixed inset-0 z-50" initial={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.4 }}>
-          <LoadingScreen pct={pct} showLite={slow} onLite={() => setLite(true)} />
+          <LoadingScreen pct={pct} showLite={slow} onLite={() => setLite(true)} note={warming && !active ? 'Warming up the store…' : ''} />
         </motion.div>
       )}
     </AnimatePresence>
@@ -232,11 +235,14 @@ export default function Showroom({ settings, services, products = [], offers = [
     first.current = { tier: t, dpr: [0.5, startDpr(lowPower, t)] }
   }
   const [ready, setReady] = useState(false)
+  const [stable, setStable] = useState(false) // 24 smooth frames in a row: only then is the loading screen lifted
+  const qualityMode = useUiStore((s) => s.qualityMode)
   const [introDone, setIntroDone] = useState(false)
   useAmbient()
   useShortcuts(settings)
   const maxQuality = lowPower ? 1 : 2 // phones never go above the medium tier
-  useEffect(() => { setQuality(Math.min(maxQuality, first.current.tier)) }, [setQuality]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { const m = useUiStore.getState().qualityMode; setQuality(Math.min(maxQuality, m === 'auto' ? first.current.tier : m)) }, [setQuality]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (qualityMode !== 'auto') setQuality(Math.min(maxQuality, qualityMode)) }, [qualityMode, maxQuality, setQuality]) // Settings > Quality pins the tier
   useEffect(() => { if (useUiStore.getState().quality > maxQuality) setQuality(maxQuality) }, [maxQuality, setQuality])
   useProductDeepLink(products, !dataLoading)
   const wasOffline = useRef(false)
@@ -257,6 +263,7 @@ export default function Showroom({ settings, services, products = [], offers = [
 
   return (
     <div
+      data-tn-store
       className="fixed inset-0 overflow-hidden bg-offwhite"
       style={{ height: '100dvh' }}
       role="region"
@@ -280,6 +287,7 @@ export default function Showroom({ settings, services, products = [], offers = [
         style={{ touchAction: 'none' }}
       >
         <TierController maxTier={maxQuality} lowPower={lowPower} />
+        <StableFrames onStable={() => setStable(true)} />
         <StaticShadows quality={quality} rebake={`${products.length}-${offers.length}`} />
         {import.meta.env.DEV && <PerfProbe />}
         <color attach="background" args={[COLORS.offwhite]} />
@@ -309,6 +317,7 @@ export default function Showroom({ settings, services, products = [], offers = [
         </group>
         <ZoneRings />
         <ZoneHits />
+        <CrosshairProbe />
 
         {/* Limits (distance, polar, pan) are set by CameraRig, which also drives zone moves */}
         <OrbitControls
@@ -340,6 +349,8 @@ export default function Showroom({ settings, services, products = [], offers = [
       />
       <Navbar settings={settings} />
       <Joystick />
+      <PointerLook />
+      <CrosshairHud />
       <Minimap settings={settings} />
       <ViewControls />
       <ComparePanel products={products} />
@@ -352,7 +363,7 @@ export default function Showroom({ settings, services, products = [], offers = [
       <Announcer products={products} settings={settings} />
       <Toaster />
       {import.meta.env.DEV && <PerfOverlay />}
-      <Loader ready={ready && !dataLoading} onHidden={() => { setIntroDone(true); usePlayerStore.getState().startIntro() }} />
+      <Loader ready={ready && !dataLoading && stable} warming={ready && !dataLoading && !stable} onHidden={() => { setIntroDone(true); usePlayerStore.getState().startIntro() }} />
     </div>
   )
 }

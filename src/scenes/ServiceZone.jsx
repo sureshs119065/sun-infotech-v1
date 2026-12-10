@@ -140,6 +140,7 @@ export default function ServiceZone({ label, services = [] }) {
 
   return (
     <group
+      userData={{ zone: 'services' }}
       onClick={onDesk}
       onPointerOver={(e) => { e.stopPropagation(); document.body.style.cursor = 'pointer' }}
       onPointerOut={() => { document.body.style.cursor = '' }}

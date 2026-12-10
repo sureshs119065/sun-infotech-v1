@@ -118,6 +118,7 @@ function CarouselItem({ product, zone, registry, slotsRef, appear, onSelect, set
         </group>
       </group>
       <mesh
+        userData={{ product: { id: product.id, zone, name: product.name } }}
         position={[0, dim.h / 2, 0]}
         onClick={(e) => {
           if (e.delta > 6) return // it was a drag/orbit, not a tap

@@ -73,6 +73,20 @@ const UP_AFTER = 20 // consecutive fast windows (10 s)
 const MIN_GAP = 6 // s between any two tier changes
 const PENALTY = 30 // s before going up again after a drop
 
+// Reveal gate: true after 24 smooth frames in a row (each under 50 ms). The first 8 frames (shader compiles) are skipped,
+// a hitch restarts the count. No allocations per frame.
+export function StableFrames({ onStable }) {
+  const c = useRef({ n: 0, skip: 8, done: false })
+  useFrame((_, delta) => {
+    const s = c.current
+    if (s.done) return
+    if (s.skip > 0) { s.skip--; return }
+    if (delta > 0.05) { s.n = 0; return }
+    if (++s.n >= 24) { s.done = true; onStable() }
+  })
+  return null
+}
+
 export const tierState = { fps: 0, ms: 0, dpr: 1, since: 0 } // read by the dev overlay
 
 export function TierController({ maxTier, lowPower }) {
@@ -101,6 +115,7 @@ export function TierController({ maxTier, lowPower }) {
     tierState.ms = ms
     tierState.fps = 1000 / ms
     s.acc = 0; s.n = 0; s.t = 0
+    if (useUiStore.getState().qualityMode !== 'auto') { s.slow = 0; s.fast = 0; return } // pinned in Settings: no automatic tier or resolution changes
     const now = performance.now() / 1000
     const q = useUiStore.getState().quality
     const floor = q === 0 ? DPR_MIN : 1

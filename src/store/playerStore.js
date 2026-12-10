@@ -19,6 +19,10 @@ export const held = new Set() // keyboard codes currently down
 // Look-drag state shared with click handlers: active while dragging, `until` (ms) keeps taps suppressed just after
 export const dragState = { active: false, until: 0 }
 
+// Touch layout shared by the joystick (move zone) and CameraRig (look zone).
+// joy: the floating joystick is live (so the move half belongs to it); moveLeft: move zone on the left half (3C can flip it).
+export const touchCfg = { joy: false, moveLeft: true }
+
 // Tiny haptic tick (zone entry, product open). Silent when unsupported or when motion is reduced.
 export const buzz = (ms = 10) => {
   try {

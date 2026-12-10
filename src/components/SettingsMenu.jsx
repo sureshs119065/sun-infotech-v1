@@ -8,6 +8,7 @@ import { SHORTCUTS } from './A11y'
 import useInstallPrompt from '../hooks/useInstallPrompt'
 import useViewport from '../hooks/useViewport'
 import { CONTROL_STEPS } from './OnboardingHint'
+import { toast } from '../store/toastStore'
 
 export function Switch({ checked, onChange, label, disabled, id }) {
   return (
@@ -48,6 +49,8 @@ export default function SettingsMenu({ variant = '3d', can3d = true }) {
   const sound = useUiStore((s) => s.sound)
   const setSound = useUiStore((s) => s.setSound)
   const quality = useUiStore((s) => s.quality)
+  const qualityMode = useUiStore((s) => s.qualityMode)
+  const setQualityMode = useUiStore((s) => s.setQualityMode)
   const headBob = useUiStore((s) => s.headBob)
   const setHeadBob = useUiStore((s) => s.setHeadBob)
   const footsteps = useUiStore((s) => s.footsteps)
@@ -58,8 +61,31 @@ export default function SettingsMenu({ variant = '3d', can3d = true }) {
   const setShowCustomers = useUiStore((s) => s.setShowCustomers)
   const mouseLean = useUiStore((s) => s.mouseLean)
   const setMouseLean = useUiStore((s) => s.setMouseLean)
+  const lookMode = useUiStore((s) => s.lookMode)
+  const setLookMode = useUiStore((s) => s.setLookMode)
+  const lookSens = useUiStore((s) => s.lookSens)
+  const setLookSens = useUiStore((s) => s.setLookSens)
   const invertLook = useUiStore((s) => s.invertLook)
   const setInvertLook = useUiStore((s) => s.setInvertLook)
+  const joySize = useUiStore((s) => s.joySize)
+  const setJoySize = useUiStore((s) => s.setJoySize)
+  const joyOpacity = useUiStore((s) => s.joyOpacity)
+  const setJoyOpacity = useUiStore((s) => s.setJoyOpacity)
+  const handed = useUiStore((s) => s.handed)
+  const setHanded = useUiStore((s) => s.setHanded)
+  const joyMode = useUiStore((s) => s.joyMode)
+  const setJoyMode = useUiStore((s) => s.setJoyMode)
+  const touchSens = useUiStore((s) => s.touchSens)
+  const setTouchSens = useUiStore((s) => s.setTouchSens)
+  const invertY = useUiStore((s) => s.invertY)
+  const setInvertY = useUiStore((s) => s.setInvertY)
+  const runButton = useUiStore((s) => s.runButton)
+  const setRunButton = useUiStore((s) => s.setRunButton)
+  const gyro = useUiStore((s) => s.gyro)
+  const setGyro = useUiStore((s) => s.setGyro)
+  const setEditControls = useUiStore((s) => s.setEditControls)
+  const steerZones = useUiStore((s) => s.steerZones)
+  const setSteerZones = useUiStore((s) => s.setSteerZones)
   const viewMode = usePlayerStore((s) => s.viewMode)
   const setViewMode = usePlayerStore((s) => s.setViewMode)
   const setUiOpen = useCameraStore((s) => s.setUiOpen)
@@ -69,6 +95,30 @@ export default function SettingsMenu({ variant = '3d', can3d = true }) {
   const wasOpen = useRef(false)
   const panelId = useId()
   const is3d = variant === '3d'
+
+  // Gyro: the iOS permission prompt must start from this tap, so requestPermission is the first call (before any await)
+  const toggleGyro = async (v) => {
+    if (!v) return setGyro(false)
+    try {
+      const D = window.DeviceMotionEvent
+      if (D && typeof D.requestPermission === 'function') {
+        const r = await D.requestPermission()
+        if (r !== 'granted') return toast.error('Motion access was not allowed')
+      }
+      setGyro(true)
+    } catch {
+      toast.error('Gyro look is not available on this device')
+    }
+  }
+  const Seg = ({ value, items, onPick, label }) => (
+    <div role="group" aria-label={label} className="flex shrink-0 gap-0.5 rounded-pill bg-ink/10 p-0.5">
+      {items.map(([id, text]) => (
+        <button key={id} type="button" aria-pressed={value === id} onClick={() => onPick(id)} className={`min-h-[44px] min-w-[44px] rounded-pill px-2 text-xs font-bold ${value === id ? 'bg-ink text-white' : 'text-ink/70'}`}>
+          {text}
+        </button>
+      ))}
+    </div>
+  )
 
   // A panel owns Esc while open (BackButton checks uiOpen)
   useEffect(() => {
@@ -156,10 +206,62 @@ export default function SettingsMenu({ variant = '3d', can3d = true }) {
                   <Switch checked={showCustomers} onChange={setShowCustomers} label="Show staff" />
                 </Row>
               )}
+              {is3d && !isCoarse && (
+                <Row title="Mouse look" hint="Lock: move the mouse to look, Esc frees the cursor. Drag: hold the left button. Steer: move the mouse toward the left or right edge to turn. Z / X or [ ] also turn.">
+                  <select value={lookMode} onChange={(e) => setLookMode(e.target.value)} aria-label="Mouse look mode" className="tap shrink-0 rounded-pill bg-white px-3 text-sm font-semibold text-ink">
+                    <option value="lock">Lock</option>
+                    <option value="steer">Steer</option>
+                    <option value="drag">Drag</option>
+                  </select>
+                </Row>
+              )}
+              {is3d && !isCoarse && lookMode === 'lock' && (
+                <Row title="Mouse sensitivity" hint={`${lookSens.toFixed(1)}x`}>
+                  <input type="range" min="0.3" max="3" step="0.1" value={lookSens} onChange={(e) => setLookSens(Number(e.target.value))} aria-label="Mouse sensitivity" className="w-28 shrink-0" />
+                </Row>
+              )}
               {is3d && (
                 <Row title="Invert look" hint="Off: drag right to look right. On: reversed (first person too).">
                   <Switch checked={invertLook} onChange={setInvertLook} label="Invert look" />
                 </Row>
+              )}
+              {is3d && !isCoarse && lookMode === 'steer' && (
+                <Row title="Look without clicking" hint="In zones and product views the view follows the mouse. Off: drag to look.">
+                  <Switch checked={steerZones} onChange={setSteerZones} label="Look without clicking" />
+                </Row>
+              )}
+              {is3d && isCoarse && (
+                <>
+                  <Row title="Joystick size" hint="Small 80, Medium 112, Large 160 px. Smaller in landscape.">
+                    <Seg value={joySize} label="Joystick size" onPick={setJoySize} items={[['S', 'S'], ['M', 'M'], ['L', 'L']]} />
+                  </Row>
+                  <Row title="Control opacity" hint="Fades to 35% when idle.">
+                    <input type="range" min="0.3" max="1" step="0.05" value={joyOpacity} onChange={(e) => setJoyOpacity(e.target.value)} aria-label="Control opacity" className="w-28 shrink-0 accent-ink" />
+                  </Row>
+                  <Row title="Hand" hint="Right-handed: stick on the left. Left-handed: stick on the right.">
+                    <Seg value={handed} label="Hand" onPick={setHanded} items={[['right', 'Right'], ['left', 'Left']]} />
+                  </Row>
+                  <Row title="Joystick" hint="Floating appears under your thumb. Fixed stays in one place.">
+                    <Seg value={joyMode} label="Joystick type" onPick={setJoyMode} items={[['floating', 'Float'], ['fixed', 'Fixed']]} />
+                  </Row>
+                  <Row title="Look sensitivity" hint="Touch drag on the look side.">
+                    <input type="range" min="0.3" max="3" step="0.1" value={touchSens} onChange={(e) => setTouchSens(e.target.value)} aria-label="Look sensitivity" className="w-28 shrink-0 accent-ink" />
+                  </Row>
+                  <Row title="Invert Y" hint="Reverses up and down for touch look.">
+                    <Switch checked={invertY} onChange={setInvertY} label="Invert Y" />
+                  </Row>
+                  <Row title="Run button" hint="Hold to run. Off by default.">
+                    <Switch checked={runButton} onChange={setRunButton} label="Run button" />
+                  </Row>
+                  {typeof window !== 'undefined' && 'DeviceMotionEvent' in window && (
+                    <Row title="Gyro look" hint="Tilt and turn the phone for a small extra look. Off by default.">
+                      <Switch checked={gyro} onChange={toggleGyro} label="Gyro look" />
+                    </Row>
+                  )}
+                  <Row title="Edit controls" hint="Drag the fixed stick and run button where you like.">
+                    <button type="button" onClick={() => { setOpen(false); setEditControls(true) }} className="tap shrink-0 rounded-pill bg-ink px-4 text-sm font-semibold text-white">Edit</button>
+                  </Row>
+                </>
               )}
               {is3d && (
                 <Row title="Mouse look lean" hint="Desktop only. The view leans a little toward the mouse. Off by default.">
@@ -199,9 +301,16 @@ export default function SettingsMenu({ variant = '3d', can3d = true }) {
                 </Row>
               )}
               {is3d && (
-                <Row title="Auto quality" hint="Adjusts itself to keep the store smooth.">
-                  <span className="rounded-pill bg-ink/10 px-3 py-1 text-xs font-bold" role="status">{QUALITY[quality]}</span>
-                </Row>
+                <div className="py-1">
+                  <div className="flex items-center justify-between gap-3">
+                    <p className="text-sm font-semibold text-ink">Quality</p>
+                    <span className="rounded-pill bg-ink/10 px-3 py-1 text-xs font-bold" role="status">Active: {QUALITY[quality]}{qualityMode === 'auto' ? ' (auto)' : ''}</span>
+                  </div>
+                  <p className="text-xs leading-snug text-ink/70">Auto keeps the store smooth by itself. Pick a level to fix it. Phones stay at Medium or lower.</p>
+                  <div className="mt-1">
+                    <Seg value={String(qualityMode)} label="Quality" onPick={(id) => setQualityMode(id === 'auto' ? 'auto' : Number(id))} items={[['auto', 'Auto'], ['0', 'Low'], ['1', 'Med'], ['2', 'High']]} />
+                  </div>
+                </div>
               )}
             </div>
 

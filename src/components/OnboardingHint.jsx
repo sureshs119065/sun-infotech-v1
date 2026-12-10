@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { useUiStore } from '../store/uiStore'
 import { useCameraStore } from '../store/cameraStore'
+import { requestLook } from './PointerLook'
 import useViewport from '../hooks/useViewport'
 
 // The 3 steps of the controls card (also shown, compact, in Settings)
@@ -12,9 +13,9 @@ export const CONTROL_STEPS = {
     { title: 'Tap a product', text: 'Walk up to a zone, then tap a product to open it.' },
   ],
   desktop: [
-    { title: 'Drag to look', text: 'Drag with the mouse to look around. Scroll to zoom.' },
+    { title: 'Move to look', text: 'Click once, then move the mouse. Esc frees the cursor. Scroll to zoom.' },
     { title: 'WASD to walk', text: 'Arrow keys work too. Hold Shift to run.' },
-    { title: 'Click a product', text: 'Walk up to a zone, press E, then click a product.' },
+    { title: 'Click a product', text: 'Aim the centre dot at a product or zone, then click or press E.' },
   ],
 }
 
@@ -45,7 +46,8 @@ export default function OnboardingHint({ show }) {
   const steps = isCoarse ? CONTROL_STEPS.touch : CONTROL_STEPS.desktop
   const cur = steps[step]
   const last = step === steps.length - 1
-  const next = () => (last ? setOnboarded(true) : setStep((i) => i + 1))
+  const finish = () => { setOnboarded(true); requestLook() }
+  const next = () => (last ? finish() : setStep((i) => i + 1))
 
   return (
     <AnimatePresence>
@@ -71,7 +73,7 @@ export default function OnboardingHint({ show }) {
           <div className="glass pointer-events-auto w-full max-w-sm rounded-3xl p-4">
             <div className="flex items-center justify-between gap-2">
               <p className="text-xs font-semibold tracking-wide text-ink/70">STEP {step + 1} OF {steps.length}</p>
-              <button type="button" onClick={() => setOnboarded(true)} className="tap rounded-pill px-3 text-sm font-semibold text-ink/80 active:bg-ink/5">
+              <button type="button" onClick={finish} className="tap rounded-pill px-3 text-sm font-semibold text-ink/80 active:bg-ink/5">
                 Skip
               </button>
             </div>
