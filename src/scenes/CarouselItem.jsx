@@ -1,8 +1,11 @@
 import { prefersReducedMotion } from '../lib/motion'
-import { memo, useEffect, useRef } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { easing } from 'maath'
+import { useCameraStore } from '../store/cameraStore'
+import * as THREE from 'three'
 import ProductModel from './models/ProductModel'
+import LowModel from './models/LowModel'
 import { MODEL_DIMENSIONS, modelKind } from './models/dimensions'
 import { DISPLAY } from './carouselLayouts'
 
@@ -12,9 +15,20 @@ import { DISPLAY } from './carouselLayouts'
 const Model = memo(ProductModel)
 
 const REDUCED = prefersReducedMotion
+const LOD_NEAR = 6 // metres from the camera: detailed model inside, simple model outside (with hysteresis)
+const LOD_FAR = 7.2
+const TWO_PI = Math.PI * 2
+const _wp = new THREE.Vector3()
 
-function CarouselItem({ product, slotsRef, appear, onSelect, setHover }) {
+function CarouselItem({ product, zone, registry, slotsRef, appear, onSelect, setHover }) {
   const g = useRef()
+  const detail = useRef()
+  const low = useRef()
+  const near = useRef(true)
+  const [loadModel, setLoadModel] = useState(!product.model_url) // GLB files load only when close
+  const skipped = useRef(0)
+  const tick = useRef(Math.floor(Math.random() * 8))
+  const entry = useRef({ g: null, hl: 0.25 })
   const spin = useRef()
   const hover = useRef(false)
   const pulse = useRef(0)
@@ -40,11 +54,18 @@ function CarouselItem({ product, slotsRef, appear, onSelect, setHover }) {
   }, [product.price, product.stock])
 
   useEffect(() => () => setHover(false), [setHover])
+  useEffect(() => {
+    entry.current.g = g.current
+    registry.current.set(product.id, entry.current)
+    return () => registry.current.delete(product.id)
+  }, [registry, product.id])
 
   useFrame((state, delta) => {
     const t = slotsRef.current.get(product.id)
     const grp = g.current
     if (!t || !grp) return
+    // far zone that is not open: update every 6th frame
+    if (!near.current && !t.focused && useCameraStore.getState().mode !== zone && ++skipped.current % 6) return
     const dt = Math.min(delta, 0.05)
     const reduced = REDUCED()
     const sm = reduced ? 0.01 : 0.3
@@ -56,9 +77,29 @@ function CarouselItem({ product, slotsRef, appear, onSelect, setHover }) {
     easing.damp3(grp.position, [t.x, t.y, t.z], sm, dt)
     easing.damp3(grp.scale, [sc, sc, sc], sm, dt)
     easing.damp(grp.rotation, 'x', t.rx, sm, dt)
-    const sway = t.focused && !reduced ? Math.sin(state.clock.elapsedTime * 0.9) * 0.45 : 0
-    easing.damp(spin.current.rotation, 'y', sway, 0.35, dt)
+    // Slow turntable: only the focused item, only while the camera is in its own zone; others (and Reduce motion) settle to the front
+    const mode = useCameraStore.getState().mode
+    const spinning = t.focused && !reduced && mode === zone
+    const ry = spin.current.rotation
+    if (spinning) ry.y += dt * 0.42
+    else easing.damp(ry, 'y', Math.round(ry.y / TWO_PI) * TWO_PI, 0.3, dt)
+    // Smooth highlight under the product: idle < hover < focus (read by Pedestals)
+    const hlTarget = mode === 'store' ? 0.2 : t.focused ? 1 : hover.current ? 0.7 : 0.26
+    easing.damp(entry.current, 'hl', hlTarget, 0.18, dt)
     grp.visible = grp.scale.x > 0.015 || sc > 0.015
+
+    // Distance LOD (checked every 8th frame per item): simple model far away, detailed model close
+    if (grp.visible && ++tick.current % 8 === 0 && detail.current) {
+      grp.getWorldPosition(_wp)
+      const d = _wp.distanceTo(state.camera.position)
+      const wantNear = t.focused || (near.current ? d < LOD_FAR : d < LOD_NEAR)
+      if (wantNear && !loadModel) setLoadModel(true)
+      if (wantNear !== near.current) {
+        near.current = wantNear
+        detail.current.visible = wantNear
+        low.current.visible = !wantNear
+      }
+    }
   })
 
   // Hit area in local (unscaled) space: padded, with a minimum finger size of ~0.24m at display scale
@@ -69,7 +110,12 @@ function CarouselItem({ product, slotsRef, appear, onSelect, setHover }) {
   return (
     <group ref={g} position={init.current.pos} scale={init.current.scale} dispose={null}>
       <group ref={spin}>
-        <Model product={product} />
+        <group ref={detail}>
+          {loadModel && <Model product={product} />}
+        </group>
+        <group ref={low} visible={false}>
+          <LowModel kind={kind} colorway={product.colorway} image={product.images?.[0]} seed={product.id || product.name} />
+        </group>
       </group>
       <mesh
         position={[0, dim.h / 2, 0]}

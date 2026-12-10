@@ -85,3 +85,6 @@ export const ENTRANCE = { x: 0, z: 1.8, heading: 0 }
 
 // Shared by look-drag and click suppression (px): a pointer that moved further than this is a drag, not a tap
 export const DRAG_THRESHOLD = 6
+
+// Accent colour per zone (signs, floor pools and decals, pedestals, minimap)
+export const ZONE_ACCENT = { laptops: '#22D3EE', mobiles: '#FF3D81', accessories: '#FFB020', services: '#22C55E' }

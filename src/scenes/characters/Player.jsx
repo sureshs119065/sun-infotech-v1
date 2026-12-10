@@ -5,6 +5,8 @@ import Human from './Human'
 import { moveAndSlide } from './collision'
 import { usePlayerStore, held, dragState } from '../../store/playerStore'
 import { useCameraStore } from '../../store/cameraStore'
+import { useUiStore } from '../../store/uiStore'
+import { footstep } from '../../lib/footsteps'
 import { ZONE_STANDS, DRAG_THRESHOLD } from '../roomConfig'
 
 /* The customer. WASD / arrows walk (relative to the view the camera shows), Shift runs, E enters the nearest zone,
@@ -40,6 +42,7 @@ function nearestZone(m) {
 export default function Player() {
   const grp = useRef()
   const animRef = useRef(false)
+  const stride = useRef(0) // metres walked since the last footstep sound
   const [walking, setWalking] = useState(false) // React state only flips between idle and walk, never per frame
   const motionRef = useRef(usePlayerStore.getState().motion) // shared with Human: real speed drives the walk cycle
 
@@ -163,6 +166,15 @@ export default function Player() {
       const n = nearestZone(m)
       if (n.dist < ENTER_R && n.zone !== m.lockZone) ps.enterZone(n.zone)
     }
+
+    // optional footstep sound: one soft step every ~0.7 m walked (store view only, off unless enabled in Settings)
+    if (inStore && viewMode !== 'top' && m.speed > 0.4 && useUiStore.getState().footsteps && !document.hidden) {
+      stride.current += m.speed * dt
+      if (stride.current >= (m.speed > 2.8 ? 0.95 : 0.7)) {
+        stride.current = 0
+        footstep(m.speed > 2.8)
+      }
+    } else stride.current = 0
 
     if (dt > 0) m.acc += ((m.speed - prevSpeed) / dt - m.acc) * (1 - Math.exp(-dt / 0.1)) // body leans into acceleration
 

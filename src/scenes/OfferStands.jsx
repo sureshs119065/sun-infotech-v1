@@ -1,3 +1,5 @@
+import StaticMerge from './perf/StaticMerge'
+import pot from './perf/pot'
 import { Suspense, useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { useFrame } from '@react-three/fiber'
@@ -117,7 +119,7 @@ function useFallbackTexture(offer) {
     g.font = font(44)
     g.fillText('VISIT THE STORE', c.width / 2, c.height - 79)
 
-    const t = new THREE.CanvasTexture(c)
+    const t = new THREE.CanvasTexture(pot(c))
     t.colorSpace = THREE.SRGBColorSpace
     t.anisotropy = 4
     return t
@@ -198,6 +200,7 @@ function Stand({ offer, slot }) {
         <meshBasicMaterial color={k.a} transparent opacity={0.65} depthWrite={false} toneMapped={false} />
       </mesh>
 
+      <StaticMerge>
       {/* tripod + pole */}
       <group position={[0, 0, -0.04]}>
         {LEG_ANGLES.map((a) => (
@@ -225,6 +228,7 @@ function Stand({ offer, slot }) {
           <meshStandardMaterial color={k.a} metalness={0.4} roughness={0.35} />
         </mesh>
       </group>
+      </StaticMerge>
 
       {/* banner board */}
       <group ref={board} position={[0, CY, 0]}>

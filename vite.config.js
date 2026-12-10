@@ -53,6 +53,7 @@ export default defineConfig(({ mode }) => {
             if (id.includes('vite/preload-helper') || id.includes('vite/modulepreload-polyfill')) return 'vendor'
             if (!id.includes('node_modules')) return undefined
             if (/node_modules\/three\//.test(id)) return 'three'
+            if (/node_modules\/(@react-three\/postprocessing|postprocessing|n8ao)\//.test(id)) return 'fx'
             if (/node_modules\/@react-three\//.test(id)) return 'r3f'
             if (/node_modules\/(react|react-dom|react-router|react-router-dom|@remix-run\/router|scheduler|zustand|framer-motion)\//.test(id)) return 'vendor'
             return undefined

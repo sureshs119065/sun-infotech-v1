@@ -5,8 +5,8 @@ import { ROOM } from './roomConfig'
 import { prefersReducedMotion } from '../lib/motion'
 
 /* Colourful light decoration (step 14): a moving rainbow neon strip around the walls, glowing corner tubes,
-   twinkling fairy-light garlands across the ceiling, coloured floor glows in each zone and (desktop, high
-   quality only) four soft coloured point lights. Everything is emissive / additive, so it is cheap.
+   twinkling fairy-light garlands across the ceiling. Everything is emissive (no real lights); the garland
+   twinkle runs in a shader uniform and the rainbow is a UV scroll of one baked texture (no canvas repaint).
    "Reduce motion" turns the animation off and keeps the colours. */
 
 const { width: W, depth: D, height: H } = ROOM
@@ -52,7 +52,7 @@ function NeonStrips() {
     <group>
       {WALL_FRAMES.map((w, i) => (
         <group key={i} position={w.pos} rotation={[0, w.ry, 0]}>
-          <mesh position={[0, 3.84, 0.075]}>
+          <mesh position={[0, 3.84, 0.075]} raycast={() => null}>
             <planeGeometry args={[W, 0.06]} />
             <meshBasicMaterial map={map} toneMapped={false} />
           </mesh>
@@ -60,7 +60,7 @@ function NeonStrips() {
       ))}
       {/* glowing corner tubes */}
       {[[-c, -c, 0], [c, -c, 2], [-c, c, 4], [c, c, 1]].map(([x, z, k]) => (
-        <mesh key={`${x}${z}`} position={[x, 2.1, z]}>
+        <mesh key={`${x}${z}`} position={[x, 2.1, z]} raycast={() => null}>
           <boxGeometry args={[0.05, 3.9, 0.05]} />
           <meshBasicMaterial color={PALETTE[k]} toneMapped={false} />
         </mesh>
@@ -75,7 +75,9 @@ const BULBS = 26
 const SAG = 0.75
 const pointOn = (t, z) => new THREE.Vector3(-6.85 + 13.7 * t, 3.93 - SAG * 4 * t * (1 - t), z)
 
-function Garlands({ mobile }) {
+// Bulb colours are written ONCE (instanceColor); the twinkle runs in the shader from one time uniform,
+// so there is no per-frame setColorAt / buffer upload.
+function Garlands() {
   const mesh = useRef(null)
   const count = GARLAND_Z.length * BULBS
   const wires = useMemo(
@@ -86,126 +88,72 @@ function Garlands({ mobile }) {
       }),
     []
   )
-  const tmp = useMemo(() => new THREE.Color(), [])
-  const frame = useRef(0)
-
-  const paint = (t) => {
-    const m = mesh.current
-    if (!m) return
-    for (let g = 0; g < GARLAND_Z.length; g++) {
-      for (let i = 0; i < BULBS; i++) {
-        const idx = g * BULBS + i
-        const base = PALETTE[(i + g + Math.floor(t * 1.2)) % PALETTE.length]
-        const k = t === 0 ? 1 : 0.6 + 0.4 * Math.sin(t * 3 + i * 1.7 + g)
-        tmp.copy(base).multiplyScalar(k)
-        m.setColorAt(idx, tmp)
-      }
-    }
-    m.instanceColor.needsUpdate = true
-  }
+  const phase = useMemo(() => {
+    const a = new Float32Array(count)
+    for (let g = 0; g < GARLAND_Z.length; g++) for (let i = 0; i < BULBS; i++) a[g * BULBS + i] = i * 1.7 + g
+    return new THREE.InstancedBufferAttribute(a, 1)
+  }, [count])
+  const uniforms = useMemo(() => ({ uTime: { value: 0 }, uAnim: { value: 1 } }), [])
+  const onBeforeCompile = useMemo(
+    () => (shader) => {
+      shader.uniforms.uTime = uniforms.uTime
+      shader.uniforms.uAnim = uniforms.uAnim
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nattribute float aPhase;\nuniform float uTime;\nuniform float uAnim;\nvarying float vK;')
+        .replace('#include <color_vertex>', '#include <color_vertex>\nvK = mix(1.0, 0.6 + 0.4 * sin(uTime * 3.0 + aPhase), uAnim);')
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying float vK;')
+        .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= vK;')
+    },
+    [uniforms]
+  )
 
   useLayoutEffect(() => {
     const m = mesh.current
     const mat = new THREE.Matrix4()
     for (let g = 0; g < GARLAND_Z.length; g++) {
       for (let i = 0; i < BULBS; i++) {
+        const idx = g * BULBS + i
         const p = pointOn((i + 0.5) / BULBS, GARLAND_Z[g])
         p.y -= 0.06
         mat.makeTranslation(p.x, p.y, p.z)
-        m.setMatrixAt(g * BULBS + i, mat)
+        m.setMatrixAt(idx, mat)
+        m.setColorAt(idx, PALETTE[(i + g) % PALETTE.length])
       }
     }
     m.instanceMatrix.needsUpdate = true
-    paint(0)
-  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+    m.instanceColor.needsUpdate = true
+    m.geometry.setAttribute('aPhase', phase)
+  }, [phase])
 
   useFrame((s) => {
-    if (prefersReducedMotion()) return
-    if (++frame.current % (mobile ? 6 : 3) === 0) paint(s.clock.elapsedTime)
+    const calm = prefersReducedMotion()
+    uniforms.uAnim.value = calm ? 0 : 1
+    uniforms.uTime.value = s.clock.elapsedTime
   })
 
   return (
     <group>
       {wires.map((geo, i) => (
-        <mesh key={i} geometry={geo}>
+        <mesh key={i} geometry={geo} raycast={() => null} matrixAutoUpdate={false}>
           <meshBasicMaterial color="#1b1b1b" />
         </mesh>
       ))}
-      <instancedMesh ref={mesh} args={[null, null, count]} frustumCulled={false}>
+      <instancedMesh ref={mesh} args={[null, null, count]} frustumCulled={false} raycast={() => null}>
         <sphereGeometry args={[0.04, 8, 6]} />
-        <meshBasicMaterial toneMapped={false} />
+        <meshBasicMaterial toneMapped={false} onBeforeCompile={onBeforeCompile} />
       </instancedMesh>
     </group>
   )
 }
 
-/* ---------------- coloured floor glows ---------------- */
-function useGlowTexture() {
-  return useMemo(() => {
-    const c = document.createElement('canvas')
-    c.width = c.height = 128
-    const g = c.getContext('2d')
-    const r = g.createRadialGradient(64, 64, 0, 64, 64, 64)
-    r.addColorStop(0, 'rgba(255,255,255,1)')
-    r.addColorStop(0.45, 'rgba(255,255,255,0.45)')
-    r.addColorStop(1, 'rgba(255,255,255,0)')
-    g.fillStyle = r
-    g.fillRect(0, 0, 128, 128)
-    return new THREE.CanvasTexture(c)
-  }, [])
-}
-
-const GLOWS = [
-  { x: 0, z: -5.1, w: 7.4, d: 3.4, color: '#22D3EE' }, // laptops
-  { x: -5.6, z: -2.2, w: 3.4, d: 6.2, color: '#FF3D81' }, // mobiles
-  { x: 5.6, z: -2.2, w: 3.4, d: 6.2, color: '#FFB020' }, // accessories
-  { x: 0, z: 5.5, w: 6.6, d: 3.2, color: '#22C55E' }, // services
-]
-
-function FloorGlows() {
-  const map = useGlowTexture()
-  const mats = useRef([])
-  useFrame((s) => {
-    const calm = prefersReducedMotion()
-    mats.current.forEach((m, i) => {
-      if (m) m.opacity = 0.5 + (calm ? 0 : 0.12 * Math.sin(s.clock.elapsedTime * 1.4 + i * 1.6))
-    })
-  })
-  return (
-    <group>
-      {GLOWS.map((g, i) => (
-        <mesh key={i} position={[g.x, 0.036, g.z]} rotation-x={-Math.PI / 2} renderOrder={0}>
-          <planeGeometry args={[g.w, g.d]} />
-          <meshBasicMaterial
-            ref={(el) => (mats.current[i] = el)}
-            map={map}
-            color={g.color}
-            transparent
-            opacity={0.5}
-            blending={THREE.AdditiveBlending}
-            depthWrite={false}
-            toneMapped={false}
-          />
-        </mesh>
-      ))}
-    </group>
-  )
-}
-
-export default function ColorLights({ quality = 2, mobile = false }) {
+export default function ColorLights() {
+  // Coloured floor pools are baked into StoreGuide.jsx and the four coloured point lights were removed:
+  // only emissive neon, tubes and instanced bulbs remain here.
   return (
     <group name="color-lights">
       <NeonStrips />
-      <Garlands mobile={mobile} />
-      <FloorGlows />
-      {!mobile && quality >= 2 && (
-        <>
-          <pointLight color="#FF3D81" intensity={14} distance={8} decay={2} position={[-5.4, 3.2, -2.2]} />
-          <pointLight color="#FFB020" intensity={14} distance={8} decay={2} position={[5.4, 3.2, -2.2]} />
-          <pointLight color="#22D3EE" intensity={14} distance={8} decay={2} position={[0, 3.2, -5.6]} />
-          <pointLight color="#7C3AED" intensity={14} distance={8} decay={2} position={[0, 3.2, 5.4]} />
-        </>
-      )}
+      <Garlands />
     </group>
   )
 }

@@ -1,18 +1,25 @@
-import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
-import { Canvas, useFrame } from '@react-three/fiber'
-import { Environment, OrbitControls, PerformanceMonitor, useProgress } from '@react-three/drei'
+import { Canvas, useFrame, useThree } from '@react-three/fiber'
+import { OrbitControls, useProgress } from '@react-three/drei'
 import { AnimatePresence, motion } from 'framer-motion'
 import Room from './Room'
 import Zones from './Zones'
 import OfferStands from './OfferStands'
 import Decor from './Decor'
+import StaticMerge from './perf/StaticMerge'
+import FrameGovernor from './perf/FrameGovernor'
 import ColorLights from './ColorLights'
-import ShowroomFx from './ShowroomFx'
+import StoreGuide from './StoreGuide'
+import Atmosphere from './Atmosphere'
+import LocalEnv from './LocalEnv'
+import { TierController, startTier, startDpr } from './perf/quality'
+import { PerfProbe, PerfOverlay } from './perf/PerfStats'
 import CameraRig from './CameraRig'
 import Player from './characters/Player'
 import Npcs from './characters/Npcs'
 import Joystick from '../components/Joystick'
+import Minimap from '../components/Minimap'
 import ViewControls from '../components/ViewControls'
 import { usePlayerStore, dragState } from '../store/playerStore'
 import { STORE_POSE, fovFor } from './cameraPoses'
@@ -107,48 +114,78 @@ function ZoneHits() {
   ))
 }
 
-const SHADOW = [256, 512, 1024] // by quality tier (0 low, 1 medium, 2 high)
+// Hover raycasts at most ~30 times a second
+function throttlePointer(events) {
+  const move = events.handlers?.onPointerMove
+  const target = events.connected
+  if (!move || !target) return
+  let last = 0
+  events.disconnect()
+  events.handlers.onPointerMove = (e) => {
+    if (e.timeStamp - last < 33) return
+    last = e.timeStamp
+    move(e)
+  }
+  events.connect(target)
+}
 
-function Lights({ mobile, quality }) {
-  const shadowSize = mobile ? 256 : SHADOW[quality] // phones: always the smallest shadow map
+const ShowroomFx = lazy(() => import('./ShowroomFx')) // postprocessing downloads on the high tier only
+const SHADOW = [0, 512, 1024] // shadow map size by tier (0 low = no shadows, 1 medium, 2 high)
+
+// Three-layer look with only TWO real-time lights (constant per tier):
+//  1. soft warm fill (hemisphere)   2. ONE key light (directional, the only shadow caster)
+//  3. glowing accents are emissive / baked (ceiling strips, StoreGuide pools + wall wash, neon), never lights.
+function Lights({ quality }) {
+  const shadowSize = SHADOW[quality]
   return (
     <>
-      <ambientLight color="#FFF3E3" intensity={1.0} />
-      <hemisphereLight args={['#FFF8EE', '#CFC6B6', 0.9]} />
+      <hemisphereLight args={['#FFF2E2', '#C9BDAB', 1.45]} />
       <directionalLight
-        key={`${shadowSize}-${quality > 0}`} // rebuild the shadow map if the quality tier changes
-        color="#FFE9CC"
-        intensity={2.2}
+        key={`${shadowSize}`} // rebuild the shadow map if the tier changes
+        color="#FFE2BD"
+        intensity={2.5}
         position={[5, 8, 4]}
         castShadow={quality > 0}
-        shadow-mapSize={[shadowSize, shadowSize]}
-        shadow-camera-left={-9}
-        shadow-camera-right={9}
-        shadow-camera-top={9}
-        shadow-camera-bottom={-9}
+        shadow-mapSize={[shadowSize || 4, shadowSize || 4]}
+        shadow-camera-left={-10}
+        shadow-camera-right={10}
+        shadow-camera-top={10.5}
+        shadow-camera-bottom={-8}
         shadow-camera-near={1}
-        shadow-camera-far={24}
+        shadow-camera-far={18}
         shadow-bias={-0.0004}
         shadow-normalBias={0.02}
       />
-      {/* Fewer lights on phones and on low quality: the strip glow lights are high-tier desktop only */}
-      {!mobile && quality >= 2 && (
-        <>
-          <pointLight color="#FFE3BF" intensity={40} distance={12} decay={2} position={[0, 3.9, -3]} />
-          <pointLight color="#FFE3BF" intensity={40} distance={12} decay={2} position={[0, 3.9, 2.5]} />
-        </>
-      )}
     </>
   )
 }
 
-// HDR preset loads from a CDN. If it fails (offline), the scene still works with plain lights.
+// Shadows are rendered ONCE (and again only when the scene content changes), not every frame.
+// Moving characters are tagged by the "dynamic-chars" group: they stop casting real shadows (they use BlobShadow).
+function StaticShadows({ quality, rebake }) {
+  const gl = useThree((s) => s.gl)
+  const scene = useThree((s) => s.scene)
+  useEffect(() => {
+    gl.shadowMap.autoUpdate = false
+    return () => { gl.shadowMap.autoUpdate = true }
+  }, [gl])
+  useEffect(() => {
+    if (!quality) return
+    const bake = () => {
+      scene.getObjectByName('dynamic-chars')?.traverse((o) => { if (o.isMesh && o.castShadow) o.castShadow = false })
+      gl.shadowMap.needsUpdate = true
+    }
+    const ids = [300, 1500, 4000].map((ms) => setTimeout(bake, ms))
+    return () => ids.forEach(clearTimeout)
+  }, [gl, scene, quality, rebake])
+  return null
+}
+
+// Local environment (no CDN). If it ever fails, the scene still works with plain lights.
 function SafeEnvironment() {
   return (
     <ErrorBoundary>
-      <Suspense fallback={null}>
-        <Environment preset="apartment" environmentIntensity={0.45} background={false} />
-      </Suspense>
+      <LocalEnv intensity={0.7} />
     </ErrorBoundary>
   )
 }
@@ -189,12 +226,18 @@ export default function Showroom({ settings, services, products = [], offers = [
   const { width, height, isMobile, isMobilePortrait, lowPower } = useViewport()
   const quality = useUiStore((s) => s.quality)
   const setQuality = useUiStore((s) => s.setQuality)
+  const first = useRef(null) // start tier + resolution are decided once per mount
+  if (first.current === null) {
+    const t = startTier(lowPower)
+    first.current = { tier: t, dpr: [0.5, startDpr(lowPower, t)] }
+  }
   const [ready, setReady] = useState(false)
   const [introDone, setIntroDone] = useState(false)
   useAmbient()
   useShortcuts(settings)
   const maxQuality = lowPower ? 1 : 2 // phones never go above the medium tier
-  useEffect(() => { setQuality(maxQuality) }, [maxQuality, setQuality])
+  useEffect(() => { setQuality(Math.min(maxQuality, first.current.tier)) }, [setQuality]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (useUiStore.getState().quality > maxQuality) setQuality(maxQuality) }, [maxQuality, setQuality])
   useProductDeepLink(products, !dataLoading)
   const wasOffline = useRef(false)
 
@@ -211,7 +254,6 @@ export default function Showroom({ settings, services, products = [], offers = [
 
   const start = STORE_POSE[isMobilePortrait ? 'mobile' : 'desktop']
   const fov = fovFor(width, height)
-  const dprMax = Math.min(lowPower ? 1.5 : 2, [1, 1.5, 2][quality]) // dpr [1, 1.5] on phones
 
   return (
     <div
@@ -223,11 +265,12 @@ export default function Showroom({ settings, services, products = [], offers = [
       <SkipLink />
       <Canvas
         shadows
-        dpr={[1, dprMax]}
-        camera={{ fov, position: start.pos, near: 0.1, far: 60 }}
+        dpr={first.current.dpr} // adapted at runtime by TierController
+        camera={{ fov, position: start.pos, near: 0.1, far: 30 }}
         gl={{ antialias: !lowPower, alpha: false, stencil: false, powerPreference: lowPower ? 'default' : 'high-performance' }}
-        onCreated={({ gl }) => {
+        onCreated={({ gl, events }) => {
           setReady(true)
+          throttlePointer(events)
           // If the GPU drops the context, fall back to the Classic Shop instead of a blank screen
           gl.domElement.addEventListener('webglcontextlost', (e) => {
             e.preventDefault()
@@ -236,26 +279,36 @@ export default function Showroom({ settings, services, products = [], offers = [
         }}
         style={{ touchAction: 'none' }}
       >
-        <PerformanceMonitor
-          flipflops={3}
-          onDecline={() => setQuality(Math.max(0, useUiStore.getState().quality - 1))}
-          onIncline={() => setQuality(Math.min(maxQuality, useUiStore.getState().quality + 1))}
-          onFallback={() => setQuality(0)}
-        />
+        <TierController maxTier={maxQuality} lowPower={lowPower} />
+        <StaticShadows quality={quality} rebake={`${products.length}-${offers.length}`} />
+        {import.meta.env.DEV && <PerfProbe />}
         <color attach="background" args={[COLORS.offwhite]} />
-        <fog attach="fog" args={[COLORS.offwhite, 16, 34]} />
-        <Lights mobile={lowPower} quality={quality} />
-        <ShowroomFx mobile={lowPower} quality={quality} />
+        <fog attach="fog" args={[COLORS.offwhite, 10, 24]} />
+        <Lights quality={quality} />
+        {!lowPower && quality >= 2 && (
+          <Suspense fallback={null}>
+            <ShowroomFx quality={quality} />
+          </Suspense>
+        )}
         {quality > 0 && <SafeEnvironment />}
-        <Room lowQuality={lowPower || quality === 0} />
-        <Decor />
-        <ColorLights quality={quality} mobile={lowPower} />
+        <FrameGovernor lowPower={lowPower} />
+        <StaticMerge>
+          <Room />
+          <Decor />
+        </StaticMerge>
+        <StaticMerge>
+          <ColorLights />
+        </StaticMerge>
+        <StoreGuide mobile={lowPower} quality={quality} settings={settings} />
+        {!lowPower && quality >= 2 && <Atmosphere />}
         <Zones settings={settings} services={services} products={products} />
         <OfferStands offers={offers} />
-        <Player />
+        <group name="dynamic-chars">
+          <Player />
+          <Npcs />
+        </group>
         <ZoneRings />
         <ZoneHits />
-        <Npcs />
 
         {/* Limits (distance, polar, pan) are set by CameraRig, which also drives zone moves */}
         <OrbitControls
@@ -287,6 +340,7 @@ export default function Showroom({ settings, services, products = [], offers = [
       />
       <Navbar settings={settings} />
       <Joystick />
+      <Minimap settings={settings} />
       <ViewControls />
       <ComparePanel products={products} />
       <ServicePanel services={services} settings={settings} />
@@ -297,6 +351,7 @@ export default function Showroom({ settings, services, products = [], offers = [
       <OnboardingHint show={introDone} />
       <Announcer products={products} settings={settings} />
       <Toaster />
+      {import.meta.env.DEV && <PerfOverlay />}
       <Loader ready={ready && !dataLoading} onHidden={() => { setIntroDone(true); usePlayerStore.getState().startIntro() }} />
     </div>
   )

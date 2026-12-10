@@ -48,6 +48,10 @@ export default function SettingsMenu({ variant = '3d', can3d = true }) {
   const sound = useUiStore((s) => s.sound)
   const setSound = useUiStore((s) => s.setSound)
   const quality = useUiStore((s) => s.quality)
+  const headBob = useUiStore((s) => s.headBob)
+  const setHeadBob = useUiStore((s) => s.setHeadBob)
+  const footsteps = useUiStore((s) => s.footsteps)
+  const setFootsteps = useUiStore((s) => s.setFootsteps)
   const onboarded = useUiStore((s) => s.onboarded)
   const setOnboarded = useUiStore((s) => s.setOnboarded)
   const showCustomers = useUiStore((s) => s.showCustomers)
@@ -160,6 +164,16 @@ export default function SettingsMenu({ variant = '3d', can3d = true }) {
               {is3d && (
                 <Row title="Mouse look lean" hint="Desktop only. The view leans a little toward the mouse. Off by default.">
                   <Switch checked={mouseLean} onChange={setMouseLean} label="Mouse look lean" />
+                </Row>
+              )}
+              {is3d && (
+                <Row title="Footstep sound" hint="Soft steps while you walk. Off by default.">
+                  <Switch checked={footsteps} onChange={setFootsteps} label="Footstep sound" />
+                </Row>
+              )}
+              {is3d && (
+                <Row title="Head bob" hint={sysReduced || motionPref === 'reduce' ? 'Disabled while Reduce motion is on.' : 'First-person view only. Off by default.'}>
+                  <Switch checked={headBob && !(sysReduced || motionPref === 'reduce')} disabled={sysReduced || motionPref === 'reduce'} onChange={setHeadBob} label="Head bob" />
                 </Row>
               )}
               {is3d && (

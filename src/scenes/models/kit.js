@@ -74,19 +74,35 @@ export const mat = (color, roughness = 0.5, metalness = 0, extra = {}) =>
     new THREE.MeshStandardMaterial({ color, roughness, metalness, ...extra })
   )
 
-// Glowing display. Black base colour + emissive map keeps the picture bright under any light.
+// Glowing display: emissive picture + a thin clearcoat layer for the glass sheen. Black base colour + emissive map
+// keeps the picture bright under any light. Clearcoat is switched off on the lowest quality tier (setScreenQuality).
+const screens = new Set()
+let screenCoat = 0.7
 export const screenMat = (map, intensity = 1.7) =>
-  memo(`sc|${map.uuid}|${intensity}`, () =>
-    new THREE.MeshStandardMaterial({
+  memo(`sc|${map.uuid}|${intensity}`, () => {
+    const m = new THREE.MeshPhysicalMaterial({
       color: '#000000',
       emissive: '#ffffff',
       emissiveMap: map,
       emissiveIntensity: intensity,
-      roughness: 0.25,
+      roughness: 0.18,
       metalness: 0,
+      clearcoat: screenCoat,
+      clearcoatRoughness: 0.06,
       toneMapped: false,
     })
-  )
+    screens.add(m)
+    return m
+  })
+export function setScreenQuality(q) {
+  const v = q >= 1 ? 0.7 : 0
+  if (v === screenCoat) return
+  screenCoat = v
+  screens.forEach((m) => {
+    m.clearcoat = v
+    m.needsUpdate = true
+  })
+}
 
 export const glow = (color, intensity = 2) =>
   memo(`g|${color}|${intensity}`, () =>

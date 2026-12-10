@@ -1,3 +1,4 @@
+import pot from './perf/pot'
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { ROOM } from './roomConfig'
@@ -87,7 +88,7 @@ const cached = (key, make) => {
   return cache.get(key)
 }
 const toTexture = (c) => {
-  const t = new THREE.CanvasTexture(c)
+  const t = new THREE.CanvasTexture(pot(c))
   t.colorSpace = THREE.SRGBColorSpace
   t.anisotropy = 4
   return t
@@ -162,7 +163,7 @@ function carpetTexture() {
     g.fillStyle = Math.random() > 0.5 ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.12)'
     g.fillRect(Math.random() * 128, Math.random() * 128, 1.5, 1.5)
   }
-  carpet = new THREE.CanvasTexture(c)
+  carpet = new THREE.CanvasTexture(pot(c))
   carpet.wrapS = carpet.wrapT = THREE.RepeatWrapping
   carpet.repeat.set(2, 6)
   carpet.colorSpace = THREE.SRGBColorSpace

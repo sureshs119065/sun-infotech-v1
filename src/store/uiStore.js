@@ -8,6 +8,8 @@ import { createJSONStorage, persist } from 'zustand/middleware'
    showCustomers : show the NPC customers (persisted)
    mouseLean     : the view leans toward the mouse, desktop only (persisted, default OFF)
    invertLook    : false = drag right looks right (like normal games), true = reversed, also first person (persisted)
+   headBob       : first-person head bob, never with Reduce motion (persisted, default OFF)
+   footsteps     : soft footstep sound while walking (persisted, default OFF)
    sound         : ambient sound, always OFF on load (not persisted: browsers need a tap to start audio)
    quality       : 0 low | 1 medium | 2 high, moved by PerformanceMonitor (not persisted)
    webglFailed   : WebGL could not start or the context was lost (not persisted) */
@@ -27,6 +29,8 @@ export const useUiStore = create(
       mouseLean: false,
       invertLook: false,
       sound: false,
+      headBob: false,
+      footsteps: false,
       quality: 2,
       webglFailed: false,
       // Turning Lite off also clears a previous WebGL failure so the person can retry 3D
@@ -37,6 +41,8 @@ export const useUiStore = create(
       setMouseLean: (mouseLean) => set({ mouseLean }),
       setInvertLook: (invertLook) => set({ invertLook }),
       setSound: (sound) => set({ sound }),
+      setHeadBob: (headBob) => set({ headBob }),
+      setFootsteps: (footsteps) => set({ footsteps }),
       setQuality: (quality) => set((s) => (s.quality === quality ? s : { quality })),
       setWebglFailed: (webglFailed) => set({ webglFailed }),
     }),
@@ -44,7 +50,7 @@ export const useUiStore = create(
       name: 'technest-ui',
       version: 1,
       storage: createJSONStorage(() => safe),
-      partialize: (s) => ({ lite: s.lite, motion: s.motion, onboarded: s.onboarded, showCustomers: s.showCustomers, mouseLean: s.mouseLean, invertLook: s.invertLook }),
+      partialize: (s) => ({ lite: s.lite, motion: s.motion, onboarded: s.onboarded, showCustomers: s.showCustomers, mouseLean: s.mouseLean, invertLook: s.invertLook, headBob: s.headBob, footsteps: s.footsteps }),
     }
   )
 )

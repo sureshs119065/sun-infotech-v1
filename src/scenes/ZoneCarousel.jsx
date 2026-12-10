@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { useFrame, useThree } from '@react-three/fiber'
 import CarouselItem from './CarouselItem'
+import Pedestals from './Pedestals'
 import { layoutFor, neighbor } from './carouselLayouts'
 import { useCameraStore } from '../store/cameraStore'
 import { useCarouselStore } from '../store/carouselStore'
@@ -38,6 +39,7 @@ export default function ZoneCarousel({ zone, products, edgeGlide = zone !== 'acc
   const hoverCapable = useRef(false)
   const pointerIn = useRef(false)
   const edgeT = useRef(0)
+  const registry = useRef(new Map())
 
   // The focused id. If it vanished (deleted live) the neighbour at the same index takes over.
   const ids = useMemo(() => layoutFor(zone, products, null).order, [zone, products])
@@ -223,8 +225,9 @@ export default function ZoneCarousel({ zone, products, edgeGlide = zone !== 'acc
   return (
     <group ref={root} name={`carousel-${zone}`}>
       {products.map((p) => (
-        <CarouselItem key={p.id} product={p} slotsRef={slotsRef} appear={appear} onSelect={select} setHover={setHover} />
+        <CarouselItem key={p.id} product={p} zone={zone} registry={registry} slotsRef={slotsRef} appear={appear} onSelect={select} setHover={setHover} />
       ))}
+      <Pedestals zone={zone} products={products} registry={registry} />
     </group>
   )
 }

@@ -32,7 +32,7 @@ function Chevron() {
 
 export default function Logo({ position = [0, 3.7, 0.03], text = 'SUN INFOTECH' }) {
   return (
-    <group position={position}>
+    <group name="dynamic" position={position}>
       <Center>
         <group>
           <Chevron />

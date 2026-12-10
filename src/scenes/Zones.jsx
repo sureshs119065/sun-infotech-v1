@@ -1,3 +1,4 @@
+import StaticMerge from './perf/StaticMerge'
 import { useMemo } from 'react'
 import { ZONES, ZONE_DEFAULTS } from './roomConfig'
 import { groupByZone } from './carouselLayouts'
@@ -23,7 +24,9 @@ export default function Zones({ settings, services, products }) {
       {Object.entries(BUILT).map(([name, Zone]) =>
         visible[name] === false ? null : (
           <group key={name} name={`zone-${name}`} position={ZONES[name].position} rotation={[0, ZONES[name].rotationY, 0]}>
-            <Zone label={labels[name]} services={name === 'services' ? services : undefined} products={byZone[name]} />
+            <StaticMerge>
+              <Zone label={labels[name]} services={name === 'services' ? services : undefined} products={byZone[name]} />
+            </StaticMerge>
           </group>
         )
       )}

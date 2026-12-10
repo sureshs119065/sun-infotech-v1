@@ -3,6 +3,7 @@ import * as THREE from 'three'
 /* Procedural screen / keyboard textures drawn on a canvas (no image downloads).
    Cached per kind + theme, shared by every product. */
 const cache = new Map()
+const scrollers = [] // seamless laptop / desktop screens that slowly scroll on the high tier
 
 const THEMES = [
   { a: '#16A34A', b: '#052e16', c: '#86efac' }, // brand green
@@ -75,7 +76,7 @@ export function photoScreen(url, kind = 'laptop') {
   g.fillRect(0, 0, w, h)
   const t = new THREE.CanvasTexture(c)
   t.colorSpace = THREE.SRGBColorSpace
-  t.anisotropy = 8
+  t.anisotropy = 4
   cache.set(key, t)
   const img = new Image()
   img.crossOrigin = 'anonymous'
@@ -139,14 +140,49 @@ export function wallpaper(kind = 'laptop', seed = 0) {
     })
   }
   const [w, h] = kind === 'desktop' ? [1024, 576] : [1024, 640]
-  return tex(key, w, h, (g) => {
-    backdrop(g, w, h, th)
-    chevron(g, w / 2, h / 2 - 14, 46, 'rgba(255,255,255,0.92)')
-    g.fillStyle = 'rgba(255,255,255,0.85)'
+  // Seamless in y (every item is drawn at y-h, y, y+h), so scrolling offset.y loops without a seam.
+  const t = tex(key, w, h, (g) => {
+    const grad = g.createLinearGradient(0, 0, w, 0)
+    grad.addColorStop(0, th.a)
+    grad.addColorStop(1, th.b)
+    g.fillStyle = grad
+    g.fillRect(0, 0, w, h)
+    const rr = (x, y, ww, hh, r, fill) => {
+      for (const o of [-h, 0, h]) {
+        g.fillStyle = fill
+        g.beginPath()
+        g.roundRect ? g.roundRect(x, y + o, ww, hh, r) : g.rect(x, y + o, ww, hh)
+        g.fill()
+      }
+    }
+    const rows = 5
+    for (let i = 0; i < rows; i++) {
+      const y = (i * h) / rows + 14
+      const hh = h / rows - 28
+      rr(w * 0.08, y, w * 0.84, hh, 16, i === 2 ? 'rgba(255,255,255,0.20)' : 'rgba(255,255,255,0.09)')
+      rr(w * 0.11, y + hh * 0.25, w * (0.2 + ((i * 37) % 30) / 100), hh * 0.18, 6, 'rgba(255,255,255,0.55)')
+      rr(w * 0.11, y + hh * 0.58, w * (0.4 + ((i * 53) % 25) / 100), hh * 0.12, 5, 'rgba(255,255,255,0.28)')
+    }
+    chevron(g, w / 2, (h * 2) / 5 + (h / 5) * 0.5 - 6, 34, th.c)
+    g.fillStyle = 'rgba(255,255,255,0.92)'
     g.textAlign = 'center'
-    g.font = '700 34px Inter, system-ui, sans-serif'
-    g.fillText('SUN INFOTECH', w / 2, h / 2 + 62)
+    g.font = '700 30px Inter, system-ui, sans-serif'
+    g.fillText('SUN INFOTECH', w / 2, (h * 2) / 5 + (h / 5) * 0.5 + 56)
   })
+  if (!t.userData.scroll) {
+    t.userData.scroll = true
+    t.wrapT = THREE.RepeatWrapping
+    scrollers.push({ t, phase: (n * 0.137) % 1 })
+  }
+  return t
+}
+
+// Called by StoreGuide (high tier, not Reduce motion): slow upward scroll of the shared screen textures.
+export function tickScreens(time) {
+  for (let i = 0; i < scrollers.length; i++) scrollers[i].t.offset.y = (scrollers[i].phase + time * 0.018) % 1
+}
+export function resetScreens() {
+  for (let i = 0; i < scrollers.length; i++) scrollers[i].t.offset.y = 0
 }
 
 // Dark key grid used on laptop decks and desktop keyboards.

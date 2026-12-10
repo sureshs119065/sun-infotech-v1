@@ -7,7 +7,7 @@ import { FOV, STORE_POSE, zonePose, zoneRight, applyLimits, topPose } from './ca
 import { armLength } from './characters/collision'
 import { usePlayerStore, buzz, held, dragState } from '../store/playerStore'
 import { useUiStore } from '../store/uiStore'
-import { DRAG_THRESHOLD } from './roomConfig'
+import { DRAG_THRESHOLD, ROOM } from './roomConfig'
 import { prefersReducedMotion } from '../lib/motion'
 
 /* Drives the camera. Needs <OrbitControls makeDefault />.
@@ -19,6 +19,8 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v))
 const MOVE_KEYS = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']
 const RETURN_MS = 1200 // the fly-back to the store always ends after this long
 const RETURN_K = 0.6 // fly-back smoothing at the start, eased down to the normal constant
+const BLEND_MS = 480 // ease-in of every zone enter / leave move (the camera accelerates, then settles)
+const sstep = (x) => { const t = clamp(x, 0, 1); return t * t * (3 - 2 * t) }
 const FOLLOW_K = 0.1 // third person / top: SAME damping constant for camera position and target
 
 export default function CameraRig({ mobilePortrait, isMobile, fov }) {
@@ -33,6 +35,8 @@ export default function CameraRig({ mobilePortrait, isMobile, fov }) {
   const right = useRef(new THREE.Vector3())
   const hover = useRef(false)
   const retAt = useRef(0)
+  const blendAt = useRef(0) // time of the last zone enter / leave: drives the ease-in
+  const bob = useRef({ phase: 0, amp: 0 }) // first-person head bob
   const baseFov = useRef(fov ?? (mobilePortrait ? FOV.mobile : FOV.desktop)) // FOV at rest (running widens it by up to 2.5 degrees)
   const lookAhead = useRef({ x: 0, z: 0 }) // third person look-ahead (smoothed)
   const gl = useThree((s) => s.gl)
@@ -261,6 +265,7 @@ export default function CameraRig({ mobilePortrait, isMobile, fov }) {
     return useCameraStore.subscribe((s, prev) => {
       const wasStore = prev.mode === 'store'
       const isStore = s.mode === 'store'
+      if (wasStore !== isStore) blendAt.current = performance.now()
       if (wasStore && !isStore) {
         returning.current = false
         controls.enabled = false
@@ -341,7 +346,14 @@ export default function CameraRig({ mobilePortrait, isMobile, fov }) {
         const cp = Math.cos(pitch)
         const lx = -Math.sin(yaw) * cp
         const lz = -Math.cos(yaw) * cp
-        goalPos.current.set(m.x - Math.sin(yaw) * 0.1, 1.62, m.z - Math.cos(yaw) * 0.1)
+        // optional head bob (Settings): only while walking, never with Reduce motion
+        const B = bob.current
+        const want = !calm && useUiStore.getState().headBob ? clamp((m.speed - 0.3) / 1.2, 0, 1) : 0
+        easing.damp(B, 'amp', want, 0.15, dt)
+        B.phase += dt * m.speed * 4.2
+        const bobY = Math.sin(B.phase * 2) * 0.028 * B.amp
+        const bobX = Math.sin(B.phase) * 0.018 * B.amp
+        goalPos.current.set(m.x - Math.sin(yaw) * 0.1 + Math.cos(yaw) * bobX, 1.62 + bobY, m.z - Math.cos(yaw) * 0.1 - Math.sin(yaw) * bobX)
         goalTarget.current.set(goalPos.current.x + lx * 4, 1.62 + Math.sin(pitch) * 4, goalPos.current.z + lz * 4)
         kPos = 0.04
         kTgt = 0.04
@@ -370,7 +382,7 @@ export default function CameraRig({ mobilePortrait, isMobile, fov }) {
         goalTarget.current.set(m.x - Math.sin(yaw) * ahead + A.x, aimY, m.z - Math.cos(yaw) * ahead + A.z)
         const px = m.x + Math.sin(yaw) * cp * D
         const pz = m.z + Math.cos(yaw) * cp * D
-        const py = Math.max(0.45, 1.35 - Math.sin(pitch) * D)
+        const py = clamp(1.35 - Math.sin(pitch) * D, 0.45, ROOM.height - 0.3) // never below the floor or through the ceiling
         const t = armLength(m.x, m.z, px, pz) // spring arm: never through walls or furniture
         goalPos.current.set(m.x + (px - m.x) * t, 1.35 + (py - 1.35) * t, m.z + (pz - m.z) * t)
       }
@@ -388,8 +400,13 @@ export default function CameraRig({ mobilePortrait, isMobile, fov }) {
         pTgt = Math.max(kTgt, smooth + (kTgt - smooth) * rt)
         if (calm) { pPos = kPos; pTgt = kTgt }
       }
-      easing.damp3(camera.position, goalPos.current, pPos, dt)
-      easing.damp3(c.target, goalTarget.current, pTgt, dt)
+      const ramp = returning.current && !calm ? 0.15 + 0.85 * sstep((now - retAt.current) / BLEND_MS) : 1
+      // safety net: whatever the mode computed, the camera stays inside the room (walls, floor, ceiling)
+      goalPos.current.x = clamp(goalPos.current.x, -6.8, 6.8)
+      goalPos.current.z = clamp(goalPos.current.z, -6.8, 6.8)
+      goalPos.current.y = clamp(goalPos.current.y, 0.3, ROOM.height - 0.25)
+      easing.damp3(camera.position, goalPos.current, pPos, dt * ramp)
+      easing.damp3(c.target, goalTarget.current, pTgt, dt * ramp)
       c.update()
       if (intro === 'playing' && !holdTop && (camera.position.distanceTo(goalPos.current) < 0.3 || now - introStart > 6500)) {
         usePlayerStore.getState().finishIntro()
@@ -444,8 +461,12 @@ export default function CameraRig({ mobilePortrait, isMobile, fov }) {
       goalPos.current.copy(baseTarget.current).add(off.current)
     }
 
-    easing.damp3(camera.position, goalPos.current, smooth, dt)
-    easing.damp3(c.target, baseTarget.current, smooth, dt)
+    const zr = calm ? 1 : 0.15 + 0.85 * sstep((performance.now() - blendAt.current) / BLEND_MS)
+    goalPos.current.x = clamp(goalPos.current.x, -6.8, 6.8)
+    goalPos.current.z = clamp(goalPos.current.z, -6.8, 6.8)
+    goalPos.current.y = clamp(goalPos.current.y, 0.3, ROOM.height - 0.25)
+    easing.damp3(camera.position, goalPos.current, smooth, dt * zr)
+    easing.damp3(c.target, baseTarget.current, smooth, dt * zr)
     c.update()
 
     if (!st.arrived && camera.position.distanceTo(basePos.current) < 0.12 && c.target.distanceTo(baseTarget.current) < 0.08) {

@@ -61,7 +61,7 @@ function Npc({ cfg }) {
   const s = useRef({
     t: cfg.t0, i: 0, left: cfg.cycle[0][1], step: 0, stepTo: 0, step0: 0,
     avoid: 0, x: cfg.hx, z: cfg.hz, rot: cfg.rot, pose: 'idle', walking: false, init: false,
-    clock: 0, greetUntil: 0, nextGreet: 0, q: 0, greeting: false,
+    clock: 0, greetFrom: 0, greetUntil: 0, nextGreet: 0, q: 0, greeting: false,
     mo: { speed: 0, acc: 0, turn: 0 }, // real speed for the walk cycle (shared with Human, no re-render)
   })
 
@@ -84,6 +84,7 @@ function Npc({ cfg }) {
     const pd = Math.hypot(m.x - a.x, m.z - a.z)
     if (intro === 'done' && !a.greeting && a.clock >= a.nextGreet && (pd < GREET_R || cs.mode === cfg.id)) {
       a.greeting = true
+      a.greetFrom = a.clock
       a.greetUntil = a.clock + GREET_S
       a.nextGreet = a.greetUntil + GREET_GAP
       setQuote(cfg.quotes[a.q++ % cfg.quotes.length])
@@ -133,7 +134,8 @@ function Npc({ cfg }) {
     g.rotation.y = a.rot
 
     const base = cur[0] === 'step' ? 'browse' : cur[0]
-    const next = moving ? 'idle' : a.greeting ? 'talk' : base // walking is driven by the real speed, not by a pose
+    const greetPose = cfg.id === 'services' && a.clock - a.greetFrom < 2.4 ? 'wave' : 'talk' // service desk waves hello first
+    const next = moving ? 'idle' : a.greeting ? greetPose : base // walking is driven by the real speed, not by a pose
     if (tag.current) tag.current.position.set(a.x, 0, a.z)
     if (next !== a.pose) { a.pose = next; setPose(next) }
   })
