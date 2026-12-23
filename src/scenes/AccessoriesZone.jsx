@@ -3,10 +3,16 @@ import * as THREE from 'three'
 import { useWoodTexture } from './textures'
 import { ACC_UNIT as U, ACC_HOOKS, hookSlot } from './roomConfig'
 import ZoneSign from './ZoneSign'
+import { Furniture, MODELS } from './ShopModels'
 import ZoneCarousel from './ZoneCarousel'
 
 /* Zone 3: ACCESSORIES. Wooden cubby unit (4x3) with a rail of wall hooks above. Zone-local. Headphones hang on the hooks, watches and
    power banks stand in the cubbies (step 4C + 4D). */
+
+// The model's shelf floors are at 0.08 / 0.683 / 1.287 m; stretch and lift only the cubby unit
+// so they meet cubbySlot() (0.16 / 0.78 / 1.40). The hook rail already matches.
+const unitOrRail = (name) => (/^(Hook|Peg)/.test(name) ? 'rail' : 'unit')
+const UNIT_FIT = { unit: { position: [0, 0.078, 0], scale: [1, 1.027, 1] } }
 
 function Hooks() {
   const stem = useRef()
@@ -38,7 +44,8 @@ function Hooks() {
   )
 }
 
-export default function AccessoriesZone({ label, products = [] }) {
+// Code-made shapes: shown while the model loads or if it fails.
+function UnitShapes() {
   const oak = useWoodTexture('oak', [2, 1])
   const wood = <meshStandardMaterial map={oak} color="#ffffff" roughness={0.65} />
   const { width: W, height: H, depth: D, board: B, cols, rows, bottom } = U
@@ -46,7 +53,7 @@ export default function AccessoriesZone({ label, products = [] }) {
   const cellH = (H - B * (rows + 1)) / rows
   const cellW = (W - B * (cols + 1)) / cols
   return (
-    <group>
+    <>
       {/* Dark back so cubbies read as depth */}
       <mesh position={[0, cy, 0.01]}>
         <boxGeometry args={[W, H, 0.02]} />
@@ -94,6 +101,19 @@ export default function AccessoriesZone({ label, products = [] }) {
         {wood}
       </mesh>
       <Hooks />
+    </>
+  )
+}
+
+export default function AccessoriesZone({ label, products = [] }) {
+  return (
+    <group>
+      <Furniture file={MODELS.accessoryUnit} fallback={<UnitShapes />} bucket={unitOrRail} transforms={UNIT_FIT} />
+      {/* plinth under the lifted model */}
+      <mesh position={[0, 0.04, U.depth / 2 - 0.03]}>
+        <boxGeometry args={[U.width - 0.3, 0.078, U.depth - 0.08]} />
+        <meshStandardMaterial color="#1a1a1a" roughness={0.8} />
+      </mesh>
 
       <ZoneCarousel zone="accessories" products={products} />
 

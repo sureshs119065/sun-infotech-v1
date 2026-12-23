@@ -7,8 +7,8 @@ import { useUiStore } from '../../store/uiStore'
    - TierController: stable tiers with hysteresis + minimum time between changes + adaptive DPR.
    No allocations per frame (module-level numbers only). */
 
-const DPR_MAX = [1, 1.5, 2] // per-tier resolution ceiling (desktop)
-const DPR_MAX_PHONE = [0.85, 1.25, 1.5]
+const DPR_MAX = [1, 1.25, 1.5] // per-tier resolution ceiling (desktop)
+const DPR_MAX_PHONE = [0.85, 1, 1.25]
 const DPR_MIN = 0.75
 
 let cached = null
@@ -66,7 +66,8 @@ export const startDpr = (lowPower, tier) => (lowPower ? DPR_MAX_PHONE : DPR_MAX)
 
 // Thresholds are in frame time (ms) averaged over a window.
 const WINDOW = 0.5 // s per measurement
-const SLOW_MS = 24 // worse than ~42 fps
+const SLOW_MS = 20 // laptop target is 60 fps: worse than 50 fps steps down
+const SLOW_MS_PHONE = 24 // worse than ~42 fps
 const FAST_MS = 17.5 // better than ~57 fps
 const DOWN_AFTER = 4 // consecutive slow windows (2 s)
 const UP_AFTER = 20 // consecutive fast windows (10 s)
@@ -85,6 +86,18 @@ export function StableFrames({ onStable }) {
     if (++s.n >= 24) { s.done = true; onStable() }
   })
   return null
+}
+
+// Shadow redraw for MOVING things: at most 10 a second, plus one after the last request so shadows end in place.
+let shadowTimer = 0
+let shadowAgain = false
+export function requestShadow(gl) {
+  if (shadowTimer) { shadowAgain = true; return }
+  gl.shadowMap.needsUpdate = true
+  shadowTimer = setTimeout(() => {
+    shadowTimer = 0
+    if (shadowAgain) { shadowAgain = false; requestShadow(gl) }
+  }, 100)
 }
 
 export const tierState = { fps: 0, ms: 0, dpr: 1, since: 0 } // read by the dev overlay
@@ -119,7 +132,7 @@ export function TierController({ maxTier, lowPower }) {
     const now = performance.now() / 1000
     const q = useUiStore.getState().quality
     const floor = q === 0 ? DPR_MIN : 1
-    if (ms > SLOW_MS) { s.slow++; s.fast = 0 } else if (ms < FAST_MS) { s.fast++; s.slow = 0 } else { s.slow = 0; s.fast = 0 }
+    if (ms > (lowPower ? SLOW_MS_PHONE : SLOW_MS)) { s.slow++; s.fast = 0 } else if (ms < FAST_MS) { s.fast++; s.slow = 0 } else { s.slow = 0; s.fast = 0 }
 
     if (s.slow >= DOWN_AFTER && now - s.lastChange > MIN_GAP) {
       s.slow = 0

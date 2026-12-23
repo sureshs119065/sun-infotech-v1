@@ -2,6 +2,7 @@ import { useEffect, useMemo } from 'react'
 import * as THREE from 'three'
 import { COLORS, SERVICE_DESK as D } from './roomConfig'
 import ZoneSign from './ZoneSign'
+import { Furniture, MODELS } from './ShopModels'
 import { useCameraStore } from '../store/cameraStore'
 import { useServiceStore } from '../store/serviceStore'
 
@@ -118,33 +119,13 @@ function usePegboardTexture() {
   )
 }
 
-export default function ServiceZone({ label, services = [] }) {
-  const names = useMemo(
-    () => services.filter((s) => s.active !== false).map((s) => s.name),
-    [services]
-  )
-  const screen = useMonitorTexture(names)
+// Code-made shapes: shown while the model loads or if it fails.
+function DeskShapes({ screen }) {
+  const mx = -1.0
   const peg = usePegboardTexture()
   const { width: W, depth: DD, topY, centerZ } = D
-  const mx = -1.0
-
-  // Tapping the desk flies to it (from the store view) and opens the services panel
-  const onDesk = (e) => {
-    if (e.delta > 6) return // drag / orbit, not a tap
-    if (useCameraStore.getState().mode === 'product') return
-    e.stopPropagation()
-    useCameraStore.getState().goZone('services')
-    useServiceStore.getState().openPanel()
-  }
-  useEffect(() => () => { document.body.style.cursor = '' }, [])
-
   return (
-    <group
-      userData={{ zone: 'services' }}
-      onClick={onDesk}
-      onPointerOver={(e) => { e.stopPropagation(); document.body.style.cursor = 'pointer' }}
-      onPointerOut={() => { document.body.style.cursor = '' }}
-    >
+    <>
       {/* Counter */}
       <mesh position={[0, (topY - 0.05) / 2, centerZ]} castShadow receiveShadow>
         <boxGeometry args={[W - 0.2, topY - 0.05, DD - 0.1]} />
@@ -179,7 +160,7 @@ export default function ServiceZone({ label, services = [] }) {
         </mesh>
         <mesh position={[0, 0.65, 0.022]}>
           <planeGeometry args={[1.2, 0.72]} />
-          <meshBasicMaterial map={screen} toneMapped={false} />
+          <meshBasicMaterial map={screen} toneMapped={false} userData={{ bloom: true }} />
         </mesh>
       </group>
       {/* Small tablet on the counter */}
@@ -193,6 +174,49 @@ export default function ServiceZone({ label, services = [] }) {
         <boxGeometry args={[2.6, 1.3, 0.04]} />
         <meshStandardMaterial map={peg} roughness={0.9} />
       </mesh>
+    </>
+  )
+}
+
+export default function ServiceZone({ label, services = [] }) {
+  const names = useMemo(
+    () => services.filter((s) => s.active !== false).map((s) => s.name),
+    [services]
+  )
+  const screen = useMonitorTexture(names)
+  const { centerZ } = D
+
+  // Tapping the desk flies to it (from the store view) and opens the services panel
+  const onDesk = (e) => {
+    if (e.delta > 6) return // drag / orbit, not a tap
+    if (useCameraStore.getState().mode === 'product') return
+    e.stopPropagation()
+    useCameraStore.getState().goZone('services')
+    useServiceStore.getState().openPanel()
+  }
+  useEffect(() => () => { document.body.style.cursor = '' }, [])
+
+  return (
+    <group
+      userData={{ zone: 'services' }}
+      onClick={onDesk}
+      onPointerOver={(e) => { e.stopPropagation(); document.body.style.cursor = 'pointer' }}
+      onPointerOut={() => { document.body.style.cursor = '' }}
+    >
+      <group position={[0, 0, centerZ]}>
+        <Furniture
+          file={MODELS.serviceDesk}
+          merge={false}
+          clickable
+          fallback={<group position={[0, 0, -centerZ]}><DeskShapes screen={screen} /></group>}
+        >
+          {/* Live list of service names, on the wall above the pegboard */}
+          <mesh position={[0, 2.64, 0.08 - centerZ]}>
+            <planeGeometry args={[0.95, 0.742]} />
+            <meshBasicMaterial map={screen} toneMapped={false} userData={{ bloom: true }} />
+          </mesh>
+        </Furniture>
+      </group>
 
       <ZoneSign label={label} icon="services" position={[0, 3.45, 0.06]} wall />
     </group>

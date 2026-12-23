@@ -1,5 +1,6 @@
 import { useEffect, useMemo } from 'react'
 import * as THREE from 'three'
+import { RoomModel } from './ShopModels'
 import { ROOM, SKIRTING, COLORS, COLLIDERS } from './roomConfig'
 
 const { width: W, depth: D, height: H } = ROOM
@@ -249,7 +250,7 @@ function Floor() {
 
 // Contact shadows: floor AO is baked (useFloorBake); characters use BlobShadow (scenes/BlobShadow.jsx).
 // The old ContactShadows re-rendered the scene every frame and was removed.
-export default function Room() {
+function ShapeRoom() {
   return (
     <group>
       <Floor />
@@ -258,4 +259,8 @@ export default function Room() {
       <Ceiling />
     </group>
   )
+}
+
+export default function Room() {
+  return <RoomModel fallback={<ShapeRoom />} />
 }

@@ -133,23 +133,21 @@ function throttlePointer(events) {
 }
 
 const ShowroomFx = lazy(() => import('./ShowroomFx')) // postprocessing downloads on the high tier only
-const SHADOW = [0, 512, 1024] // shadow map size by tier (0 low = no shadows, 1 medium, 2 high)
-
-// Three-layer look with only TWO real-time lights (constant per tier):
-//  1. soft warm fill (hemisphere)   2. ONE key light (directional, the only shadow caster)
-//  3. glowing accents are emissive / baked (ceiling strips, StoreGuide pools + wall wash, neon), never lights.
-function Lights({ quality }) {
-  const shadowSize = SHADOW[quality]
+/* Shop lighting: neutral white ceiling fill + ONE shadow-casting light. Everything else that glows is emissive.
+   Shadow map: 1024 (512 on phones), none on the lowest tier. It is redrawn only on request (StaticShadows,
+   model loads, gliding products), never every frame. */
+function Lights({ quality, lowPower }) {
+  const size = lowPower ? 512 : 1024
   return (
     <>
-      <hemisphereLight args={['#FFF2E2', '#C9BDAB', 1.45]} />
+      {/* the lowest tier has no environment map, so the fill makes up for it */}
+      <hemisphereLight args={['#F7F9FF', '#BFBAB2', quality > 0 ? 1.1 : 1.6]} />
       <directionalLight
-        key={`${shadowSize}`} // rebuild the shadow map if the tier changes
-        color="#FFE2BD"
-        intensity={2.5}
-        position={[5, 8, 4]}
+        color="#FFF9F2"
+        intensity={1.7}
+        position={[3, 9, 3]} // high up, so shadows stay short like under ceiling panels
         castShadow={quality > 0}
-        shadow-mapSize={[shadowSize || 4, shadowSize || 4]}
+        shadow-mapSize={[size, size]}
         shadow-camera-left={-10}
         shadow-camera-right={10}
         shadow-camera-top={10.5}
@@ -185,10 +183,10 @@ function StaticShadows({ quality, rebake }) {
 }
 
 // Local environment (no CDN). If it ever fails, the scene still works with plain lights.
-function SafeEnvironment() {
+function SafeEnvironment({ lowPower }) {
   return (
     <ErrorBoundary>
-      <LocalEnv intensity={0.7} />
+      <LocalEnv intensity={0.6} resolution={lowPower ? 64 : 128} />
     </ErrorBoundary>
   )
 }
@@ -274,7 +272,7 @@ export default function Showroom({ settings, services, products = [], offers = [
         shadows
         dpr={first.current.dpr} // adapted at runtime by TierController
         camera={{ fov, position: start.pos, near: 0.1, far: 30 }}
-        gl={{ antialias: !lowPower, alpha: false, stencil: false, powerPreference: lowPower ? 'default' : 'high-performance' }}
+        gl={{ antialias: !lowPower, alpha: false, stencil: false, powerPreference: lowPower ? 'default' : 'high-performance', toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1 }}
         onCreated={({ gl, events }) => {
           setReady(true)
           throttlePointer(events)
@@ -292,13 +290,13 @@ export default function Showroom({ settings, services, products = [], offers = [
         {import.meta.env.DEV && <PerfProbe />}
         <color attach="background" args={[COLORS.offwhite]} />
         <fog attach="fog" args={[COLORS.offwhite, 10, 24]} />
-        <Lights quality={quality} />
+        <Lights quality={quality} lowPower={lowPower} />
         {!lowPower && quality >= 2 && (
           <Suspense fallback={null}>
             <ShowroomFx quality={quality} />
           </Suspense>
         )}
-        {quality > 0 && <SafeEnvironment />}
+        {quality > 0 && <SafeEnvironment lowPower={lowPower} />}
         <FrameGovernor lowPower={lowPower} />
         <StaticMerge>
           <Room />

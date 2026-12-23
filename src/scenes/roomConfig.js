@@ -88,3 +88,14 @@ export const DRAG_THRESHOLD = 6
 
 // Accent colour per zone (signs, floor pools and decals, pedestals, minimap)
 export const ZONE_ACCENT = { laptops: '#22D3EE', mobiles: '#FF3D81', accessories: '#FFB020', services: '#22C55E' }
+
+// Where walking customers stop to look (world metres). face = Human yaw (0 looks toward +z).
+export const BROWSE_SPOTS = [
+  { x: 0.2, z: -5.1, face: Math.PI, pose: 'browse' }, // laptops
+  { x: 2.2, z: -5.1, face: Math.PI, pose: 'look' },
+  { x: -5.6, z: -1.2, face: -Math.PI / 2, pose: 'browse' }, // mobiles
+  { x: -5.6, z: -2.4, face: -Math.PI / 2, pose: 'look' },
+  { x: 5.6, z: -2.2, face: Math.PI / 2, pose: 'browse' }, // accessories
+  { x: 5.6, z: -3.4, face: Math.PI / 2, pose: 'look' },
+  { x: -0.9, z: 4.6, face: 0, pose: 'look' }, // service counter
+]

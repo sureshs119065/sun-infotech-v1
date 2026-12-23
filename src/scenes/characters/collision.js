@@ -90,3 +90,46 @@ export function armLength(tx, tz, px, pz, pad = 0.25) {
   }
   return Math.max(0.15, tmax * 0.96)
 }
+
+// True when the segment a -> b stays outside every collider grown by pad
+function clear(ax, az, bx, bz, pad) {
+  for (const [x0, z0, x1, z1] of COLLIDERS) {
+    let t0 = 0, t1 = 1, hit = true
+    for (const [o, d, lo, hi] of [[ax, bx - ax, x0 - pad, x1 + pad], [az, bz - az, z0 - pad, z1 + pad]]) {
+      if (Math.abs(d) < 1e-6) { if (o <= lo || o >= hi) hit = false }
+      else {
+        const u = (lo - o) / d, v = (hi - o) / d
+        t0 = Math.max(t0, Math.min(u, v))
+        t1 = Math.min(t1, Math.max(u, v))
+      }
+    }
+    if (hit && t0 < t1) return false
+  }
+  return true
+}
+
+/* Shortest walk around furniture and offer stands (visibility graph over collider corners).
+   Returns [[x, z], ...] without the start, or null. Allocates: call only when picking a new destination. */
+export function findPath(ax, az, bx, bz, pad = 0.38) {
+  const c = pad + 0.07
+  const nodes = [[ax, az], [bx, bz]]
+  for (const [x0, z0, x1, z1] of COLLIDERS)
+    for (const p of [[x0 - c, z0 - c], [x1 + c, z0 - c], [x0 - c, z1 + c], [x1 + c, z1 + c]])
+      if (Math.abs(p[0]) <= PLAYER_BOUNDS && Math.abs(p[1]) <= PLAYER_BOUNDS) nodes.push(p)
+  const cost = nodes.map(() => Infinity), prev = [], done = []
+  cost[0] = 0
+  for (;;) {
+    let u = -1
+    for (let i = 0; i < nodes.length; i++) if (!done[i] && cost[i] < Infinity && (u < 0 || cost[i] < cost[u])) u = i
+    if (u < 0) return null
+    if (u === 1) break
+    done[u] = true
+    for (let v = 1; v < nodes.length; v++) {
+      const d = cost[u] + Math.hypot(nodes[v][0] - nodes[u][0], nodes[v][1] - nodes[u][1])
+      if (!done[v] && d < cost[v] && clear(...nodes[u], ...nodes[v], pad)) { cost[v] = d; prev[v] = u }
+    }
+  }
+  const path = []
+  for (let i = 1; i !== 0; i = prev[i]) path.unshift(nodes[i])
+  return path
+}

@@ -1,3 +1,4 @@
+import { requestShadow } from './perf/quality'
 import { prefersReducedMotion } from '../lib/motion'
 import { memo, useEffect, useRef, useState } from 'react'
 import { useFrame } from '@react-three/fiber'
@@ -24,8 +25,8 @@ function CarouselItem({ product, zone, registry, slotsRef, appear, onSelect, set
   const g = useRef()
   const detail = useRef()
   const low = useRef()
-  const near = useRef(true)
-  const [loadModel, setLoadModel] = useState(!product.model_url) // GLB files load only when close
+  const near = useRef(false) // starts as the simple model
+  const [loadModel, setLoadModel] = useState(false) // detailed model (and its file) only once the customer is close
   const skipped = useRef(0)
   const tick = useRef(Math.floor(Math.random() * 8))
   const entry = useRef({ g: null, hl: 0.25 })
@@ -74,7 +75,10 @@ function CarouselItem({ product, zone, registry, slotsRef, appear, onSelect, set
     const pop = 1 + (hover.current && !t.focused ? 0.06 : 0) + Math.sin(pulse.current * Math.PI) * 0.14
     const sc = t.scale * pop
 
+    const px = grp.position.x
     easing.damp3(grp.position, [t.x, t.y, t.z], sm, dt)
+    // gliding products move their shadows: redraw the map only while that happens
+    if (near.current && Math.abs(grp.position.x - px) > 0.0005) requestShadow(state.gl)
     easing.damp3(grp.scale, [sc, sc, sc], sm, dt)
     easing.damp(grp.rotation, 'x', t.rx, sm, dt)
     // Slow turntable: only the focused item, only while the camera is in its own zone; others (and Reduce motion) settle to the front
@@ -92,12 +96,14 @@ function CarouselItem({ product, zone, registry, slotsRef, appear, onSelect, set
     if (grp.visible && ++tick.current % 8 === 0 && detail.current) {
       grp.getWorldPosition(_wp)
       const d = _wp.distanceTo(state.camera.position)
-      const wantNear = t.focused || (near.current ? d < LOD_FAR : d < LOD_NEAR)
+      // focus alone must not count: each zone has a focused item even while the customer is across the room
+      const wantNear = mode === zone || (near.current ? d < LOD_FAR : d < LOD_NEAR)
       if (wantNear && !loadModel) setLoadModel(true)
       if (wantNear !== near.current) {
         near.current = wantNear
         detail.current.visible = wantNear
         low.current.visible = !wantNear
+        state.gl.shadowMap.needsUpdate = true
       }
     }
   })
@@ -110,10 +116,10 @@ function CarouselItem({ product, zone, registry, slotsRef, appear, onSelect, set
   return (
     <group ref={g} position={init.current.pos} scale={init.current.scale} dispose={null}>
       <group ref={spin}>
-        <group ref={detail}>
+        <group ref={detail} visible={false}>
           {loadModel && <Model product={product} />}
         </group>
-        <group ref={low} visible={false}>
+        <group ref={low}>
           <LowModel kind={kind} colorway={product.colorway} image={product.images?.[0]} seed={product.id || product.name} />
         </group>
       </group>

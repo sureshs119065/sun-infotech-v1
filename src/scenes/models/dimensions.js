@@ -23,3 +23,11 @@ export function modelKind(product = {}) {
   if (/head|buds|airpod|wh-|tune/i.test(name)) return 'headphones'
   return 'powerbank'
 }
+
+// Blender models used when a product has no model_url (public/models, built to the sizes above).
+// Kinds without a file keep their code-made model.
+export const MODEL_FILES = {
+  laptop: `${import.meta.env.BASE_URL}models/laptop.glb`,
+  desktop: `${import.meta.env.BASE_URL}models/desktop.glb`,
+  phone: `${import.meta.env.BASE_URL}models/phone.glb`,
+}

@@ -393,7 +393,7 @@ export default function CameraRig({ mobilePortrait, isMobile, fov }) {
   useFrame((state, delta) => {
     const c = controls
     if (!c) return
-    const dt = Math.min(delta, 0.05)
+    const dt = Math.min(delta, 0.1) // real time down to 10 fps (was slow motion below 20)
     const calm = prefersReducedMotion() // device setting OR the in-app Reduce motion toggle
     const smooth = calm ? 0.05 : RETURN_K
     const st = useCameraStore.getState()

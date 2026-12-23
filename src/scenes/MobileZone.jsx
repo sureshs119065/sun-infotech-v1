@@ -3,6 +3,7 @@ import * as THREE from 'three'
 import { useWoodTexture } from './textures'
 import { MOBILE_NICHE as N, MOBILE_SHELF_Y, MOBILE_COL_X } from './roomConfig'
 import ZoneSign from './ZoneSign'
+import { Furniture, MODELS } from './ShopModels'
 import ZoneCarousel from './ZoneCarousel'
 
 /* Zone 2: MOBILES. Recessed warm wood-paneled niche, three floating white shelves (3x3 phone grid)
@@ -42,7 +43,8 @@ function Slats() {
   )
 }
 
-export default function MobileZone({ label, products = [] }) {
+// Code-made shapes: shown while the model loads or if it fails.
+function WallShapes() {
   const walnut = useWoodTexture('walnut', [1.5, 1])
   const outerW = N.width + N.board * 2
   const outerH = N.height + N.board * 2
@@ -50,7 +52,7 @@ export default function MobileZone({ label, products = [] }) {
   const top = N.bottom + outerH
   const frame = <meshStandardMaterial map={walnut} color="#ffffff" roughness={0.6} />
   return (
-    <group>
+    <>
       {/* Dark recess behind the slats */}
       <mesh position={[0, cy, 0.005]}>
         <boxGeometry args={[N.width, N.height, 0.01]} />
@@ -87,6 +89,14 @@ export default function MobileZone({ label, products = [] }) {
           </mesh>
         </group>
       ))}
+    </>
+  )
+}
+
+export default function MobileZone({ label, products = [] }) {
+  return (
+    <group>
+      <Furniture file={MODELS.mobileWall} fallback={<WallShapes />} />
 
       <ZoneCarousel zone="mobiles" products={products} />
 

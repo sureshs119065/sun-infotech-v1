@@ -1,6 +1,7 @@
 import { useWoodTexture } from './textures'
 import { COLORS, LAPTOP_TABLE } from './roomConfig'
 import ZoneSign from './ZoneSign'
+import { Furniture, MODELS } from './ShopModels'
 import Logo from './Logo'
 import ZoneCarousel from './ZoneCarousel'
 
@@ -9,13 +10,14 @@ import ZoneCarousel from './ZoneCarousel'
    table as a carousel (step 4C + 4D). */
 const PANEL = { w: 6.6, h: 2.4, bottom: 0.55 }
 
-export default function LaptopZone({ label, products = [] }) {
+// Code-made shapes: shown while the model loads or if it fails.
+function TableShapes() {
   const oak = useWoodTexture('oak', [3, 1])
   const { width: TW, depth: TD, topY, centerZ } = LAPTOP_TABLE
   const panelCY = PANEL.bottom + PANEL.h / 2
   const t = 0.08 // trim thickness
   return (
-    <group>
+    <>
       {/* Recessed black back panel with thin trim, so the panel reads as sunk into the wall */}
       <mesh position={[0, panelCY, 0.03]} receiveShadow>
         <boxGeometry args={[PANEL.w, PANEL.h, 0.06]} />
@@ -57,6 +59,19 @@ export default function LaptopZone({ label, products = [] }) {
         <boxGeometry args={[TW - 0.3, 0.012, 0.03]} />
         <meshStandardMaterial color="#fff" emissive="#FFD9A0" emissiveIntensity={2.2} toneMapped={false} />
       </mesh>
+    </>
+  )
+}
+
+export default function LaptopZone({ label, products = [] }) {
+  return (
+    <group>
+      <group position={[0, 0, LAPTOP_TABLE.centerZ]}>
+        <Furniture
+          file={MODELS.laptopTable}
+          fallback={<group position={[0, 0, -LAPTOP_TABLE.centerZ]}><TableShapes /></group>}
+        />
+      </group>
 
       <ZoneCarousel zone="laptops" products={products} />
 

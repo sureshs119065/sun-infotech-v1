@@ -2,8 +2,10 @@ import { useEffect, useRef, useState } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { Html } from '@react-three/drei'
 import { easing } from 'maath'
-import Human from './Human'
-import { resolve } from './collision'
+import Human, { HUMAN_PRESETS } from './Human'
+import { resolve, findPath } from './collision'
+import { BROWSE_SPOTS } from '../roomConfig'
+import { prefersReducedMotion } from '../../lib/motion'
 import { usePlayerStore } from '../../store/playerStore'
 import { useCameraStore } from '../../store/cameraStore'
 import { useUiStore } from '../../store/uiStore'
@@ -48,6 +50,7 @@ const AVOID = 1.6 // customer closer than this: the NPC makes room along the fur
 const MAX_SLIDE = 1.3
 const STEP_SPEED = 0.5
 const noRay = () => null
+const bodies = new Set() // live positions of staff and customers, so walkers go around them
 const GREET_R = 3.0 // customer closer than this: the staff member greets
 const GREET_S = 5 // seconds a quote stays
 const GREET_GAP = 25 // seconds before the next greeting
@@ -68,13 +71,17 @@ function Npc({ cfg }) {
   // never intercept pointer events or product clicks
   useEffect(() => {
     const g = root.current
-    g?.traverse((o) => { o.raycast = noRay })
+    g?.traverse((o) => { o.raycast = noRay; o.castShadow = false })
+    const me = s.current
+    bodies.add(me)
+    return () => bodies.delete(me)
   }, [])
 
   useFrame((_, delta) => {
     const g = root.current
-    if (!g) return
-    const dt = Math.min(delta, 0.05)
+    if (!g || document.hidden || delta > 0.5) return // hidden tab: freeze, no jump on return
+    const dt = Math.min(delta, 0.1)
+    const calm = prefersReducedMotion()
     const a = s.current
     const { motion: m, intro } = usePlayerStore.getState()
     const cs = useCameraStore.getState()
@@ -95,15 +102,14 @@ function Npc({ cfg }) {
     if (!a.greeting && pd > 6) a.nextGreet = Math.min(a.nextGreet, a.clock + 2) // welcomes again after the customer comes back
 
     // behaviour timeline
-    a.left -= dt
+    if (!calm) a.left -= dt
     const cur = cfg.cycle[a.i]
     if (a.left <= 0) {
       a.i = (a.i + 1) % cfg.cycle.length
       a.left = cfg.cycle[a.i][1]
       if (cfg.cycle[a.i][0] === 'step') { a.step0 = a.step; a.stepTo = a.step + cfg.cycle[a.i][2] }
     }
-    const d = a.stepTo - a.step
-    if (Math.abs(d) > 0.001) a.step += Math.sign(d) * Math.min(Math.abs(d), STEP_SPEED * dt)
+    if (!calm) easing.damp(a, 'step', a.stepTo, 0.3, dt, STEP_SPEED) // eased start and stop
 
     // keep clear of the customer: slide sideways along the furniture, never into it
     const sx = cfg.slide[0]
@@ -113,7 +119,7 @@ function Npc({ cfg }) {
     const dist = Math.hypot(bx - m.x, bz - m.z)
     const side = (bx - m.x) * sx + (bz - m.z) * sz >= 0 ? 1 : -1
     const want = dist < AVOID ? side * ((AVOID - dist) / AVOID) * MAX_SLIDE : 0
-    easing.damp(a, 'avoid', want, 0.35, dt)
+    if (!calm) easing.damp(a, 'avoid', want, 0.35, dt)
 
     const px = a.x
     const pz = a.z
@@ -130,7 +136,7 @@ function Npc({ cfg }) {
     a.walking = moving
     a.init = true
     const target = moving ? Math.atan2(vx, vz) : a.greeting ? Math.atan2(m.x - a.x, m.z - a.z) : cfg.rot
-    easing.dampAngle(a, 'rot', target, 0.18, dt)
+    if (!calm) easing.dampAngle(a, 'rot', target, 0.18, dt)
     g.rotation.y = a.rot
 
     const base = cur[0] === 'step' ? 'browse' : cur[0]
@@ -157,10 +163,134 @@ function Npc({ cfg }) {
   )
 }
 
-// Shown on desktop only (off on phones / touch). An auto quality drop never removes them.
+const WALK = 0.85 // m/s
+const ACCEL = 0.9 // m/s^2
+const DECEL = 1.1
+const SPACE = 0.95 // personal space (m)
+const CUSTOMERS = [
+  { id: 'c1', look: HUMAN_PRESETS[0], start: 1, wait: 2 },
+  { id: 'c2', look: HUMAN_PRESETS[2], start: 3, wait: 5 },
+]
+const claimed = {} // customer id -> spot index, so two never pick the same one
+
+function Customer({ cfg }) {
+  const root = useRef()
+  const [pose, setPose] = useState('idle')
+  const home = BROWSE_SPOTS[cfg.start]
+  const s = useRef({
+    x: home.x, z: home.z, rot: home.face, spot: cfg.start, wait: cfg.wait, path: null, i: 0, stuck: 0, pose: 'idle',
+    mo: { speed: 0, acc: 0, turn: 0 },
+  })
+
+  useEffect(() => {
+    const me = s.current
+    root.current?.traverse((o) => { o.raycast = noRay; o.castShadow = false })
+    bodies.add(me)
+    claimed[cfg.id] = me.spot
+    return () => { bodies.delete(me); delete claimed[cfg.id] }
+  }, [cfg.id])
+
+  // picks a free spot and plans the route (runs once per trip, not every frame)
+  const nextTrip = (a) => {
+    const used = Object.values(claimed)
+    const free = BROWSE_SPOTS.map((_, i) => i).filter((i) => !used.includes(i))
+    const spot = free[Math.floor(Math.random() * free.length)]
+    const path = findPath(a.x, a.z, BROWSE_SPOTS[spot].x, BROWSE_SPOTS[spot].z)
+    a.stuck = 0
+    if (!path) { a.path = null; a.wait = 2; return }
+    claimed[cfg.id] = a.spot = spot
+    a.path = path
+    a.i = 0
+  }
+
+  // one steering push away from a person at (ox, oz); adds to a.hx / a.hz
+  const avoid = (a, ox, oz) => {
+    const dx = a.x - ox
+    const dz = a.z - oz
+    const d = Math.hypot(dx, dz)
+    if (d >= SPACE || d < 1e-3) return
+    const k = ((SPACE - d) / SPACE) * 2.5
+    a.hx += ((dx - dz) / d) * k // away, and a little to one side so it walks around
+    a.hz += ((dz + dx) / d) * k
+    if (d < 0.6 && (-dx * Math.sin(a.rot) - dz * Math.cos(a.rot)) / d > 0.7) a.blocked = true
+  }
+
+  useFrame((_, delta) => {
+    const g = root.current
+    if (!g || document.hidden || delta > 0.5) return
+    const dt = Math.min(delta, 0.1)
+    const a = s.current
+    const calm = prefersReducedMotion()
+    const rot0 = a.rot
+    const speed0 = a.mo.speed
+    let want = 0
+    let face = BROWSE_SPOTS[a.spot].face
+
+    if (calm) {
+      a.mo.speed = 0 // Reduce motion: stand still where they are
+    } else if (!a.path) {
+      a.wait -= dt
+      if (a.wait <= 0) nextTrip(a)
+    } else {
+      let [tx, tz] = a.path[a.i]
+      let d = Math.hypot(tx - a.x, tz - a.z)
+      const last = a.i === a.path.length - 1
+      if (!last && d < 0.3) {
+        ;[tx, tz] = a.path[++a.i]
+        d = Math.hypot(tx - a.x, tz - a.z)
+      }
+      if (a.i === a.path.length - 1 && d < 0.15) {
+        a.path = null
+        a.wait = 4 + Math.random() * 5
+      } else {
+        a.hx = (tx - a.x) / (d || 1)
+        a.hz = (tz - a.z) / (d || 1)
+        a.blocked = false
+        const p = usePlayerStore.getState().motion
+        avoid(a, p.x, p.z)
+        for (const b of bodies) if (b !== a) avoid(a, b.x, b.z)
+        face = Math.atan2(a.hx, a.hz)
+        // ease out: brake in time for the final stop; slow while still turning
+        const brake = a.i === a.path.length - 1 ? Math.sqrt(2 * DECEL * d) : WALK
+        const align = Math.max(0, Math.cos(face - a.rot))
+        want = a.blocked ? 0 : Math.max(0.12, Math.min(WALK, brake)) * align * align
+      }
+    }
+
+    if (!calm) {
+      easing.dampAngle(a, 'rot', face, 0.22, dt)
+      const dv = want - a.mo.speed
+      a.mo.speed += Math.sign(dv) * Math.min(Math.abs(dv), (dv > 0 ? ACCEL : DECEL) * dt)
+      a.x += Math.sin(a.rot) * a.mo.speed * dt
+      a.z += Math.cos(a.rot) * a.mo.speed * dt
+      resolve(a, 0.3) // never inside furniture or a stand
+      a.stuck = a.path && a.mo.speed < 0.1 ? a.stuck + dt : 0
+      if (a.stuck > 3) nextTrip(a)
+    }
+    a.mo.acc = (a.mo.speed - speed0) / dt
+    a.mo.turn = Math.atan2(Math.sin(a.rot - rot0), Math.cos(a.rot - rot0)) / dt
+    g.position.set(a.x, 0, a.z)
+    g.rotation.y = a.rot
+
+    const next = !a.path && !calm ? BROWSE_SPOTS[a.spot].pose : 'idle'
+    if (next !== a.pose) { a.pose = next; setPose(next) }
+  })
+
+  return <Human ref={root} {...cfg.look} pose={pose} motion={s.current.mo} position={[home.x, 0, home.z]} rotation={[0, home.face, 0]} />
+}
+
+// Desktop: all staff + 2 customers. Phones: counter staff + 1 customer. Lowest quality tier: 1 customer.
 export default function Npcs() {
   const { lowPower } = useViewport()
   const show = useUiStore((s) => s.showCustomers)
-  if (!show || lowPower) return null
-  return NPCS.map((cfg) => <Npc key={cfg.id} cfg={cfg} />)
+  const lowest = useUiStore((s) => s.quality === 0)
+  if (!show) return null
+  const staff = lowPower ? NPCS.filter((n) => n.id === 'services') : NPCS
+  const customers = lowPower || lowest ? CUSTOMERS.slice(0, 1) : CUSTOMERS
+  return (
+    <>
+      {staff.map((cfg) => <Npc key={cfg.id} cfg={cfg} />)}
+      {customers.map((cfg) => <Customer key={cfg.id} cfg={cfg} />)}
+    </>
+  )
 }

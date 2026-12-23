@@ -91,6 +91,7 @@ export const screenMat = (map, intensity = 1.7) =>
       clearcoatRoughness: 0.06,
       toneMapped: false,
     })
+    m.userData.bloom = true // picked up by ShowroomFx
     screens.add(m)
     return m
   })
